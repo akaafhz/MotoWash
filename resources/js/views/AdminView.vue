@@ -244,7 +244,10 @@ const calledQueue = ref(null);
 const tick = ref(0);
 let interval;
 
-onMounted(() => { interval = setInterval(() => tick.value++, 1000); });
+onMounted(() => {
+    store.fetchTasks();
+    interval = setInterval(() => tick.value++, 1000);
+});
 onUnmounted(() => clearInterval(interval));
 
 const busyBays = computed(() => store.tasksByStatus.proses.length);
@@ -293,17 +296,23 @@ const averageQueueTime = computed(() => {
 
 const completionRate = computed(() => Math.round((store.stats.selesai / Math.max(store.stats.total, 1)) * 100));
 
-function callNext() {
-    const next = store.callNextQueue();
+async function callNext() {
+    const next = await store.callNextQueue();
     if (next) {
         calledQueue.value = next;
         setTimeout(() => calledQueue.value = null, 6000);
     }
 }
 
-function skipTask(task) {
+async function skipTask(task) {
     const reason = window.prompt(`Alasan skip antrean ${task.queueNumber}:`);
-    if (reason?.trim()) store.skipTask(task.id, reason);
+    if (reason?.trim()) {
+        try {
+            await store.skipTask(task.id, reason);
+        } catch (e) {
+            alert(e.response?.data?.message || 'Gagal melewati antrean.');
+        }
+    }
 }
 
 function statusBadgeClass(s) {

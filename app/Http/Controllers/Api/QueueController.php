@@ -21,7 +21,8 @@ class QueueController extends Controller
 
     public function callNext()
     {
-        $next = Booking::where('status', 'menunggu')
+        $next = Booking::with('user')
+            ->where('status', 'menunggu')
             ->whereDate('created_at', today())
             ->orderBy('scheduled_time')
             ->orderBy('created_at')

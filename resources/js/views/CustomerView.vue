@@ -123,25 +123,6 @@
                                 required
                             />
                         </div>
-
-                        <!-- Customer history -->
-                        <section class="card overflow-hidden">
-                            <div class="p-5 border-b border-theme">
-                                <p class="label">Riwayat Antrean</p>
-                                <p class="text-sm text-muted mt-1">Riwayat booking yang pernah dibuat dari akun ini.</p>
-                            </div>
-                            <div v-if="store.myBookings.length" class="divide-theme">
-                                <div v-for="item in store.myBookings" :key="item.id" class="flex items-center gap-3 px-5 py-3">
-                                    <span class="font-bold text-accent tabular">{{ item.queueNumber }}</span>
-                                    <div class="flex-1 min-w-0">
-                                        <p class="text-sm font-medium text-primary truncate">{{ item.bikeModel }} · {{ item.platNomor }}</p>
-                                        <p class="text-xs text-muted">{{ item.serviceType }} · {{ item.scheduledTime }}</p>
-                                    </div>
-                                    <span :class="statusBadgeClass(item.status)">{{ statusLabel(item.status) }}</span>
-                                </div>
-                            </div>
-                            <p v-else class="p-5 text-sm text-muted">Belum ada riwayat booking.</p>
-                        </section>
                         <div>
                             <label class="block text-xs font-medium text-muted mb-1.5">Nomor Plat *</label>
                             <input
@@ -255,6 +236,24 @@
                 </div>
             </form>
         </div>
+        <!-- Customer history -->
+        <section class="card overflow-hidden">
+            <div class="p-5 border-b border-theme">
+                <p class="label">Riwayat Antrean</p>
+                <p class="text-sm text-muted mt-1">Riwayat booking yang pernah dibuat dari akun ini.</p>
+            </div>
+            <div v-if="store.myBookings.length" class="divide-theme">
+                <div v-for="item in store.myBookings" :key="item.id" class="flex items-center gap-3 px-5 py-3">
+                    <span class="font-bold text-accent tabular">{{ item.queueNumber }}</span>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium text-primary truncate">{{ item.bikeModel }} · {{ item.platNomor }}</p>
+                        <p class="text-xs text-muted">{{ item.serviceType }} · {{ item.scheduledTime }}</p>
+                    </div>
+                    <span :class="statusBadgeClass(item.status)">{{ statusLabel(item.status) }}</span>
+                </div>
+            </div>
+            <p v-else class="p-5 text-sm text-muted">Belum ada riwayat booking.</p>
+        </section>
     </div>
 </template>
 
@@ -267,6 +266,12 @@ import QRPlaceholder from '@/components/QRPlaceholder.vue';
 const store = useAppStore();
 const booking = ref(null);
 const submitting = ref(false);
+
+// Load bookings from API on mount
+import { onMounted } from 'vue';
+onMounted(() => {
+    store.fetchTasks();
+});
 const vehicleForm = reactive({ bikeModel: '', platNomor: '' });
 
 const timeSlots = [
@@ -362,11 +367,16 @@ async function handleSubmit() {
     }
 
     submitting.value = true;
-    await new Promise(r => setTimeout(r, 600));
-    booking.value = store.createBooking({ ...form });
-    submitting.value = false;
-    Object.assign(form, defaultForm);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    try {
+        booking.value = await store.createBooking({ ...form });
+        Object.assign(form, defaultForm);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) {
+        const msg = e.response?.data?.message || 'Gagal membuat booking. Coba lagi.';
+        alert(msg);
+    } finally {
+        submitting.value = false;
+    }
 }
 </script>
 

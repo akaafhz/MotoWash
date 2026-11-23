@@ -240,7 +240,10 @@ const store = useAppStore();
 const tick = ref(0);
 let interval;
 
-onMounted(() => { interval = setInterval(() => tick.value++, 1000); });
+onMounted(() => {
+    store.fetchTasks();
+    interval = setInterval(() => tick.value++, 1000);
+});
 onUnmounted(() => clearInterval(interval));
 
 const waitingTasks = computed(() => store.tasksByStatus.menunggu
@@ -287,13 +290,21 @@ function getETA(task) {
     return new Date(done).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
-function startWash(task) {
+async function startWash(task) {
     if (!store.canStartTask(task.id)) return;
-    store.startWash(task.id, store.user?.name);
+    try {
+        await store.startWash(task.id, store.user?.name);
+    } catch (e) {
+        alert(e.response?.data?.message || 'Gagal memulai cuci.');
+    }
 }
 
-function finishWash(task) {
-    store.finishWash(task.id);
+async function finishWash(task) {
+    try {
+        await store.finishWash(task.id);
+    } catch (e) {
+        alert(e.response?.data?.message || 'Gagal menyelesaikan cuci.');
+    }
 }
 </script>
 

@@ -49,18 +49,32 @@ class BookingController extends Controller
             ], 422);
         }
 
-        $lastBooking = Booking::whereDate('created_at', today())
-            ->where('service_type', $validated['service_type'])
-            ->latest()
-            ->first();
-        $queueNum = $lastBooking
-            ? intval(substr($lastBooking->queue_number, 2)) + 1
-            : 1;
+        $prefix = $validated['service_type'] === 'Service Motor' ? 'S-' : 'C-';
+
+        $todayQueueNumbers = Booking::whereDate('created_at', today())
+            ->where('queue_number', 'like', $prefix . '%')
+            ->pluck('queue_number');
+
+        $maxNum = 0;
+        foreach ($todayQueueNumbers as $existingNumber) {
+            $num = (int) substr($existingNumber, strlen($prefix));
+            if ($num > $maxNum) {
+                $maxNum = $num;
+            }
+        }
+
+        $nextNum = $maxNum + 1;
+        $queueNumber = $prefix . str_pad($nextNum, 2, '0', STR_PAD_LEFT);
+
+        while (Booking::whereDate('created_at', today())->where('queue_number', $queueNumber)->exists()) {
+            $nextNum++;
+            $queueNumber = $prefix . str_pad($nextNum, 2, '0', STR_PAD_LEFT);
+        }
 
         $booking = Booking::create([
             ...$validated,
             'user_id' => $request->user()->id,
-            'queue_number' => ($validated['service_type'] === 'Service Motor' ? 'S-' : 'C-').str_pad($queueNum, 2, '0', STR_PAD_LEFT),
+            'queue_number' => $queueNumber,
             'status' => 'menunggu',
         ]);
 

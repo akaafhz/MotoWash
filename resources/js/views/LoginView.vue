@@ -87,6 +87,7 @@
                             @click="quickLogin(demo)"
                             class="flex flex-col items-center gap-1 p-2 rounded-lg border border-theme hover:border-accent transition-all text-xs"
                             :class="'hover:bg-surface-2'"
+                            :disabled="loading"
                         >
                             <component :is="demo.icon" class="w-5 h-5 text-accent" />
                             <span class="text-muted font-medium">{{ demo.label }}</span>
@@ -127,25 +128,27 @@ const form = reactive({
 });
 
 const demoAccounts = [
-    { role: 'customer', label: 'Pembeli', icon: UserIcon, name: 'Budi Santoso', email: 'customer@motowash.id' },
-    { role: 'washer', label: 'Pencuci', icon: WrenchScrewdriverIcon, name: 'Agus Washer', email: 'washer@motowash.id' },
-    { role: 'admin', label: 'Admin', icon: ChartBarIcon, name: 'Admin Lapak', email: 'admin@motowash.id' },
+    { role: 'customer', label: 'Pembeli', icon: UserIcon, email: 'customer@motowash.id', password: 'password' },
+    { role: 'washer', label: 'Pencuci', icon: WrenchScrewdriverIcon, email: 'washer@motowash.id', password: 'password' },
+    { role: 'admin', label: 'Admin', icon: ChartBarIcon, email: 'admin@motowash.id', password: 'password' },
 ];
 
-function quickLogin(demo) {
-    store.setAuth(
-        { name: demo.name, email: demo.email, role: demo.role },
-        'demo-token-' + demo.role
-    );
-    router.push('/');
+async function quickLogin(demo) {
+    loading.value = true;
+    error.value = '';
+    try {
+        await store.loginUser(demo.email, demo.password);
+        router.push('/');
+    } catch (e) {
+        error.value = e.response?.data?.message || 'Gagal login. Pastikan database sudah di-seed.';
+    } finally {
+        loading.value = false;
+    }
 }
 
 async function handleSubmit() {
     loading.value = true;
     error.value = '';
-
-    // Simulate API call - in production, this calls Laravel API
-    await new Promise(r => setTimeout(r, 800));
 
     try {
         if (isRegister.value) {
@@ -153,21 +156,14 @@ async function handleSubmit() {
                 error.value = 'Password minimal 6 karakter';
                 return;
             }
-            store.setAuth(
-                { name: form.name, email: form.email, role: 'customer' },
-                'user-token-' + Date.now()
-            );
+            await store.registerUser(form.name, form.email, form.password);
         } else {
-            // Demo: any credentials work
-            const name = form.email.split('@')[0];
-            store.setAuth(
-                { name: name.charAt(0).toUpperCase() + name.slice(1), email: form.email, role: 'customer' },
-                'user-token-' + Date.now()
-            );
+            await store.loginUser(form.email, form.password);
         }
         router.push('/');
     } catch (e) {
-        error.value = 'Terjadi kesalahan. Coba lagi.';
+        const msg = e.response?.data?.message || e.response?.data?.errors?.email?.[0];
+        error.value = msg || 'Terjadi kesalahan. Coba lagi.';
     } finally {
         loading.value = false;
     }

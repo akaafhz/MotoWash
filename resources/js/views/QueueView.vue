@@ -150,7 +150,10 @@ const store = useAppStore();
 const activeFilter = ref('all');
 let ticker;
 
-onMounted(() => { ticker = setInterval(store.syncQueueCall, 1000); });
+onMounted(() => {
+    store.fetchTasks();
+    ticker = setInterval(store.syncQueueCall, 1000);
+});
 onUnmounted(() => clearInterval(ticker));
 
 const filters = computed(() => [

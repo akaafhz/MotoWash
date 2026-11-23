@@ -1,135 +1,23 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-
-const SAMPLE_TASKS = [
-    {
-        id: 1,
-        queueNumber: 'C-01',
-        customerName: 'Budi Santoso',
-        bikeModel: 'Honda Vario 125',
-        platNomor: 'B 1234 XY',
-        location: 'Parkir Depan Kantin',
-        scheduledTime: '09:00',
-        serviceType: 'Cuci Motor',
-        status: 'selesai',
-        washerName: 'Agus',
-        createdAt: new Date(Date.now() - 3600000).toISOString(),
-    },
-    {
-        id: 2,
-        queueNumber: 'C-02',
-        customerName: 'Siti Rahayu',
-        bikeModel: 'Yamaha NMAX',
-        platNomor: 'D 5678 AB',
-        location: 'Parkir Basement B2',
-        scheduledTime: '10:00',
-        serviceType: 'Cuci Motor',
-        status: 'proses',
-        washerName: 'Budi',
-        createdAt: new Date(Date.now() - 1800000).toISOString(),
-        startedAt: new Date(Date.now() - 900000).toISOString(),
-    },
-    {
-        id: 3,
-        queueNumber: 'C-03',
-        customerName: 'Rizky Pratama',
-        bikeModel: 'Honda PCX 160',
-        platNomor: 'F 9012 CD',
-        location: 'Parkir Timur Lt. 2',
-        scheduledTime: '10:30',
-        serviceType: 'Cuci Motor',
-        status: 'menunggu',
-        washerName: null,
-        createdAt: new Date(Date.now() - 600000).toISOString(),
-    },
-    {
-        id: 4,
-        queueNumber: 'C-04',
-        customerName: 'Dewi Lestari',
-        bikeModel: 'Yamaha Aerox 155',
-        platNomor: 'B 3456 EF',
-        location: 'Parkir Depan Kantin',
-        scheduledTime: '11:00',
-        serviceType: 'Cuci Motor',
-        status: 'menunggu',
-        washerName: null,
-        createdAt: new Date(Date.now() - 300000).toISOString(),
-    },
-    {
-        id: 5,
-        queueNumber: 'C-05',
-        customerName: 'Andi Kurniawan',
-        bikeModel: 'Kawasaki Ninja 250',
-        platNomor: 'AB 7890 GH',
-        location: 'Parkir Selatan',
-        scheduledTime: '11:30',
-        serviceType: 'Cuci Motor',
-        status: 'menunggu',
-        washerName: null,
-        createdAt: new Date().toISOString(),
-    },
-    {
-        id: 6,
-        queueNumber: 'S-01',
-        customerName: 'Fajar Nugraha',
-        bikeModel: 'Honda Beat Street',
-        platNomor: 'B 2468 KLM',
-        location: 'Parkir Basement B1',
-        scheduledTime: '11:00',
-        serviceType: 'Service Motor',
-        notes: 'Motor sulit menyala dan terdengar bunyi dari bagian CVT.',
-        status: 'menunggu',
-        washerName: null,
-        createdAt: new Date(Date.now() - 240000).toISOString(),
-    },
-    {
-        id: 7,
-        queueNumber: 'S-02',
-        customerName: 'Nadia Putri',
-        bikeModel: 'Yamaha NMAX',
-        platNomor: 'D 1357 QRS',
-        location: 'Parkir Timur Lt. 1',
-        scheduledTime: '11:30',
-        serviceType: 'Service Motor',
-        notes: 'Mohon cek rem depan dan kondisi oli mesin.',
-        status: 'menunggu',
-        washerName: null,
-        createdAt: new Date(Date.now() - 120000).toISOString(),
-    },
-    {
-        id: 8,
-        queueNumber: 'S-03',
-        customerName: 'Rangga Saputra',
-        bikeModel: 'Suzuki Satria F150',
-        platNomor: 'F 8642 TUV',
-        location: 'Parkir Selatan',
-        scheduledTime: '12:00',
-        serviceType: 'Service Motor',
-        notes: 'Rantai terasa kendur dan minta pemeriksaan gear set.',
-        status: 'proses',
-        washerName: 'Agus',
-        createdAt: new Date(Date.now() - 1500000).toISOString(),
-        startedAt: new Date(Date.now() - 600000).toISOString(),
-    },
-];
+import { authApi, bookingApi, queueApi } from '@/services/api';
 
 export const useAppStore = defineStore('app', () => {
-    // State
+    // ── State ──
     const theme = ref('light');
     const currentRole = ref(localStorage.getItem('motowash_role') || 'customer');
     const soundEnabled = ref(localStorage.getItem('motowash_sound') !== 'false');
     const sidebarOpen = ref(true);
-    const tasks = ref([...SAMPLE_TASKS]);
+    const tasks = ref([]);
     const vehicles = ref(JSON.parse(localStorage.getItem('motowash_vehicles') || '[]'));
-    const nextQueueNum = ref(6);
-    const nextServiceQueueNum = ref(1);
     const washTimers = ref({});
     const user = ref(JSON.parse(localStorage.getItem('motowash_user') || 'null'));
     const token = ref(localStorage.getItem('motowash_token') || null);
     const activeQueue = ref(null);
     const queueCall = ref(readQueueCall());
+    const loading = ref(false);
 
-    // Computed
+    // ── Computed ──
     const tasksByStatus = computed(() => ({
         menunggu: tasks.value.filter(t => t.status === 'menunggu'),
         proses: tasks.value.filter(t => t.status === 'proses'),
@@ -139,14 +27,16 @@ export const useAppStore = defineStore('app', () => {
 
     const myQueue = computed(() => {
         if (!user.value) return null;
-        return tasks.value.find(t => t.customerName === user.value.name && t.status !== 'selesai') || null;
+        return tasks.value.find(t =>
+            t.user_id === user.value.id && t.status !== 'selesai' && t.status !== 'dilewati'
+        ) || null;
     });
 
     const myBookings = computed(() => {
         if (!user.value) return [];
         return tasks.value
-            .filter(task => task.customerName === user.value.name)
-            .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+            .filter(task => task.user_id === user.value.id)
+            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     });
 
     const myVehicles = computed(() => {
@@ -155,7 +45,9 @@ export const useAppStore = defineStore('app', () => {
     });
 
     const queueCallForCurrentUser = computed(() => {
-        if (!queueCall.value || !user.value || queueCall.value.customerName !== user.value.name) return null;
+        if (!queueCall.value || !user.value) return null;
+        // Match by user name (from queue call) or user_id
+        if (queueCall.value.customerName !== user.value.name) return null;
         if (Date.now() - queueCall.value.calledAt > 10000) return null;
         return queueCall.value;
     });
@@ -167,10 +59,206 @@ export const useAppStore = defineStore('app', () => {
         selesai: tasks.value.filter(t => t.status === 'selesai').length,
         pendapatan: tasks.value
             .filter(t => t.status === 'selesai')
-            .reduce((sum, task) => sum + (task.serviceType === 'Service Motor' ? 10000 : 15000), 0),
+            .reduce((sum, task) => sum + (task.service_type === 'Service Motor' ? 10000 : 15000), 0),
     }));
 
-    // Actions
+    const nextWaitingTask = computed(() => [...tasks.value]
+        .filter(task => task.status === 'menunggu')
+        .sort((a, b) =>
+            (a.scheduled_time || '').localeCompare(b.scheduled_time || '') ||
+            new Date(a.created_at) - new Date(b.created_at)
+        )[0] || null);
+
+    // ── API Actions ──
+
+    // Fetch all bookings (live queue) from server
+    async function fetchTasks() {
+        try {
+            loading.value = true;
+            const { data } = await queueApi.live();
+            tasks.value = normalizeBookings(data);
+        } catch (e) {
+            console.error('Failed to fetch tasks:', e);
+        } finally {
+            loading.value = false;
+        }
+    }
+
+    // Fetch my bookings only (for customer view)
+    async function fetchMyBookings() {
+        try {
+            const { data } = await bookingApi.list();
+            // Merge into tasks (avoid duplicates)
+            const existingIds = new Set(tasks.value.map(t => t.id));
+            const newTasks = normalizeBookings(data).filter(t => !existingIds.has(t.id));
+            tasks.value = [...tasks.value, ...newTasks];
+        } catch (e) {
+            console.error('Failed to fetch bookings:', e);
+        }
+    }
+
+    // Fetch stats from server
+    async function fetchStats() {
+        try {
+            const { data } = await queueApi.stats();
+            return data;
+        } catch (e) {
+            console.error('Failed to fetch stats:', e);
+            return null;
+        }
+    }
+
+    // Normalize booking data from API (snake_case) to consistent format
+    function normalizeBookings(data) {
+        return data.map(b => ({
+            ...b,
+            // Provide camelCase aliases used by frontend views
+            queueNumber: b.queue_number,
+            customerName: b.user?.name || b.customer_name || 'Unknown',
+            bikeModel: b.bike_model,
+            platNomor: b.plat_nomor,
+            scheduledTime: b.scheduled_time,
+            serviceType: b.service_type,
+            washerName: b.washer_name,
+            startedAt: b.started_at,
+            finishedAt: b.finished_at,
+            createdAt: b.created_at,
+            skipReason: b.skip_reason,
+        }));
+    }
+
+    // Auth
+    async function loginUser(email, password) {
+        const { data } = await authApi.login({ email, password });
+        setAuth(data.user, data.token);
+        return data;
+    }
+
+    async function registerUser(name, email, password) {
+        const { data } = await authApi.register({ name, email, password });
+        setAuth(data.user, data.token);
+        return data;
+    }
+
+    async function logoutUser() {
+        try {
+            await authApi.logout();
+        } catch (e) {
+            // Ignore errors (token may already be invalid)
+        }
+        logout();
+    }
+
+    // Bookings
+    async function createBooking(bookingData) {
+        const payload = {
+            bike_model: bookingData.bikeModel,
+            plat_nomor: bookingData.platNomor,
+            scheduled_time: bookingData.scheduledTime,
+            location: bookingData.location,
+            service_type: bookingData.serviceType,
+            notes: bookingData.notes || null,
+        };
+
+        const { data } = await bookingApi.create(payload);
+        const [normalized] = normalizeBookings([data]);
+        tasks.value.push(normalized);
+        playSound('booking');
+        return normalized;
+    }
+
+    async function startWash(taskId, washerName) {
+        try {
+            const { data } = await bookingApi.startWash(taskId);
+            const task = tasks.value.find(t => t.id === taskId);
+            if (task) {
+                Object.assign(task, {
+                    status: 'proses',
+                    washer_name: data.washer_name,
+                    washerName: data.washer_name,
+                    started_at: data.started_at,
+                    startedAt: data.started_at,
+                });
+            }
+            playSound('start');
+        } catch (e) {
+            console.error('Failed to start wash:', e);
+            throw e;
+        }
+    }
+
+    async function finishWash(taskId) {
+        try {
+            const { data } = await bookingApi.finishWash(taskId);
+            const task = tasks.value.find(t => t.id === taskId);
+            if (task) {
+                Object.assign(task, {
+                    status: 'selesai',
+                    finished_at: data.finished_at,
+                    finishedAt: data.finished_at,
+                });
+            }
+            playSound('done');
+        } catch (e) {
+            console.error('Failed to finish wash:', e);
+            throw e;
+        }
+    }
+
+    async function callNextQueue() {
+        try {
+            const { data } = await queueApi.callNext();
+            const booking = data.booking;
+            activeQueue.value = data.called;
+            queueCall.value = {
+                queueNumber: data.called,
+                customerName: booking.user?.name || booking.customer_name,
+                location: booking.location,
+                calledAt: Date.now(),
+            };
+            localStorage.setItem('motowash_queue_call', JSON.stringify(queueCall.value));
+            playSound('call');
+            setTimeout(() => { activeQueue.value = null; }, 5000);
+            return queueCall.value;
+        } catch (e) {
+            console.error('Failed to call next:', e);
+            return null;
+        }
+    }
+
+    async function skipTask(taskId, reason) {
+        try {
+            const { data } = await queueApi.skip(taskId, reason);
+            const task = tasks.value.find(t => t.id === taskId);
+            if (task) {
+                Object.assign(task, {
+                    status: 'dilewati',
+                    skip_reason: data.skip_reason,
+                    skipReason: data.skip_reason,
+                });
+            }
+            return task;
+        } catch (e) {
+            console.error('Failed to skip task:', e);
+            throw e;
+        }
+    }
+
+    // Check if a task can be started (must be first in queue of same service type)
+    function canStartTask(taskId) {
+        const task = tasks.value.find(item => item.id === taskId);
+        if (!task || task.status !== 'menunggu') return false;
+
+        return tasks.value
+            .filter(item => item.status === 'menunggu' && item.service_type === task.service_type)
+            .sort((a, b) =>
+                (a.scheduled_time || '').localeCompare(b.scheduled_time || '') ||
+                new Date(a.created_at) - new Date(b.created_at)
+            )[0]?.id === taskId;
+    }
+
+    // ── Local-only actions ──
+
     function setRole(role) {
         currentRole.value = role;
         localStorage.setItem('motowash_role', role);
@@ -191,7 +279,6 @@ export const useAppStore = defineStore('app', () => {
             ownerEmail: user.value?.email,
             ...vehicleData,
         };
-
         vehicles.value.push(vehicle);
         localStorage.setItem('motowash_vehicles', JSON.stringify(vehicles.value));
         return vehicle;
@@ -200,104 +287,6 @@ export const useAppStore = defineStore('app', () => {
     function removeVehicle(vehicleId) {
         vehicles.value = vehicles.value.filter(vehicle => vehicle.id !== vehicleId);
         localStorage.setItem('motowash_vehicles', JSON.stringify(vehicles.value));
-    }
-
-    function createBooking(bookingData) {
-        const isService = bookingData.serviceType === 'Service Motor';
-        const num = String(isService ? nextServiceQueueNum.value : nextQueueNum.value).padStart(2, '0');
-        const newTask = {
-            id: Date.now(),
-            queueNumber: `${isService ? 'S' : 'C'}-${num}`,
-            customerName: user.value?.name || bookingData.customerName,
-            bikeModel: bookingData.bikeModel,
-            platNomor: bookingData.platNomor,
-            location: bookingData.location,
-            scheduledTime: bookingData.scheduledTime,
-            serviceType: bookingData.serviceType,
-            notes: bookingData.notes,
-            status: 'menunggu',
-            washerName: null,
-            createdAt: new Date().toISOString(),
-        };
-        tasks.value.push(newTask);
-        if (isService) {
-            nextServiceQueueNum.value++;
-        } else {
-            nextQueueNum.value++;
-        }
-        playSound('booking');
-        return newTask;
-    }
-
-    function startWash(taskId, washerName) {
-        const task = tasks.value.find(t => t.id === taskId);
-        if (task && task.status === 'menunggu' && !canStartTask(taskId)) return;
-        if (task) {
-            task.status = 'proses';
-            task.washerName = washerName || user.value?.name;
-            task.startedAt = new Date().toISOString();
-            washTimers.value[taskId] = {
-                startTime: Date.now(),
-                elapsed: 0,
-            };
-            playSound('start');
-        }
-    }
-
-    function finishWash(taskId) {
-        const task = tasks.value.find(t => t.id === taskId);
-        if (task) {
-            task.status = 'selesai';
-            task.finishedAt = new Date().toISOString();
-            delete washTimers.value[taskId];
-            playSound('done');
-        }
-    }
-
-    function callNextQueue() {
-        const next = nextWaitingTask.value;
-        if (next) {
-            activeQueue.value = next.queueNumber;
-            queueCall.value = {
-                queueNumber: next.queueNumber,
-                customerName: next.customerName,
-                location: next.location,
-                calledAt: Date.now(),
-            };
-            localStorage.setItem('motowash_queue_call', JSON.stringify(queueCall.value));
-            playSound('call');
-            setTimeout(() => { activeQueue.value = null; }, 5000);
-        }
-        return next;
-    }
-
-    function syncQueueCall() {
-        queueCall.value = readQueueCall();
-    }
-
-    const nextWaitingTask = computed(() => [...tasks.value]
-        .filter(task => task.status === 'menunggu')
-        .sort((a, b) => a.scheduledTime.localeCompare(b.scheduledTime) || new Date(a.createdAt) - new Date(b.createdAt))[0] || null);
-
-    function skipTask(taskId, reason) {
-        const task = tasks.value.find(item => item.id === taskId);
-        if (task && task.status === 'menunggu' && reason?.trim()) {
-            task.status = 'dilewati';
-            task.skipReason = reason.trim();
-            return task;
-        }
-
-        return null;
-    }
-
-    function canStartTask(taskId) {
-        const task = tasks.value.find(item => item.id === taskId);
-
-        if (!task || task.status !== 'menunggu') return false;
-
-        return tasks.value
-            .filter(item => item.status === 'menunggu' && item.serviceType === task.serviceType)
-            .sort((a, b) => a.scheduledTime.localeCompare(b.scheduledTime) || new Date(a.createdAt) - new Date(b.createdAt))[0]?.id === taskId;
     }
 
     function setAuth(userData, authToken) {
@@ -312,42 +301,47 @@ export const useAppStore = defineStore('app', () => {
     function logout() {
         user.value = null;
         token.value = null;
+        tasks.value = [];
         localStorage.removeItem('motowash_user');
         localStorage.removeItem('motowash_token');
+        localStorage.removeItem('motowash_role');
+    }
+
+    function syncQueueCall() {
+        queueCall.value = readQueueCall();
     }
 
     function playSound(type) {
         if (!soundEnabled.value) return;
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain);
-        gain.connect(ctx.destination);
+        try {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const sounds = {
+                booking: { freq: 523, dur: 0.2, type: 'sine' },
+                start: { freq: 659, dur: 0.3, type: 'sine' },
+                done: { freq: [523, 659, 784], dur: 0.15, type: 'sine' },
+                call: { freq: [784, 659, 523, 659, 784], dur: 0.1, type: 'square' },
+            };
 
-        const sounds = {
-            booking: { freq: 523, dur: 0.2, type: 'sine' },
-            start: { freq: 659, dur: 0.3, type: 'sine' },
-            done: { freq: [523, 659, 784], dur: 0.15, type: 'sine' },
-            call: { freq: [784, 659, 523, 659, 784], dur: 0.1, type: 'square' },
-        };
+            const sound = sounds[type] || sounds.booking;
+            const freqs = Array.isArray(sound.freq) ? sound.freq : [sound.freq];
 
-        const sound = sounds[type] || sounds.booking;
-        const freqs = Array.isArray(sound.freq) ? sound.freq : [sound.freq];
-
-        let time = ctx.currentTime;
-        freqs.forEach(freq => {
-            const o = ctx.createOscillator();
-            const g = ctx.createGain();
-            o.connect(g);
-            g.connect(ctx.destination);
-            o.frequency.value = freq;
-            o.type = sound.type;
-            g.gain.setValueAtTime(0.3, time);
-            g.gain.exponentialRampToValueAtTime(0.001, time + sound.dur);
-            o.start(time);
-            o.stop(time + sound.dur);
-            time += sound.dur;
-        });
+            let time = ctx.currentTime;
+            freqs.forEach(freq => {
+                const o = ctx.createOscillator();
+                const g = ctx.createGain();
+                o.connect(g);
+                g.connect(ctx.destination);
+                o.frequency.value = freq;
+                o.type = sound.type;
+                g.gain.setValueAtTime(0.3, time);
+                g.gain.exponentialRampToValueAtTime(0.001, time + sound.dur);
+                o.start(time);
+                o.stop(time + sound.dur);
+                time += sound.dur;
+            });
+        } catch (e) {
+            // Audio not available
+        }
     }
 
     function initTheme() {
@@ -361,20 +355,25 @@ export const useAppStore = defineStore('app', () => {
     });
 
     return {
+        // State
         theme, currentRole, soundEnabled, sidebarOpen,
-        tasks, nextQueueNum, washTimers, vehicles, user, token, activeQueue, queueCall,
+        tasks, washTimers, vehicles, user, token, activeQueue, queueCall, loading,
+        // Computed
         tasksByStatus, myQueue, myBookings, myVehicles, stats, queueCallForCurrentUser, nextWaitingTask,
+        // API Actions
+        fetchTasks, fetchMyBookings, fetchStats,
+        loginUser, registerUser, logoutUser,
+        createBooking, startWash, finishWash, callNextQueue, skipTask,
+        canStartTask,
+        // Local Actions
         setRole, toggleSound, toggleSidebar,
         addVehicle, removeVehicle,
-        createBooking, startWash, finishWash, callNextQueue, syncQueueCall, skipTask, canStartTask,
-        setAuth, logout, playSound, initTheme,
+        setAuth, logout, syncQueueCall, playSound, initTheme,
     };
 });
 
 function readQueueCall() {
     const storedCall = JSON.parse(localStorage.getItem('motowash_queue_call') || 'null');
-
     if (!storedCall || Date.now() - storedCall.calledAt > 10000) return null;
-
     return storedCall;
 }

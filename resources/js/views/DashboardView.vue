@@ -170,6 +170,7 @@ const store = useAppStore();
 let queueCallTicker;
 
 onMounted(() => {
+    store.fetchTasks();
     queueCallTicker = setInterval(store.syncQueueCall, 1000);
 });
 

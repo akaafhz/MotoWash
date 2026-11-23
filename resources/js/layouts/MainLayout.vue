@@ -245,8 +245,8 @@ const userInitial = computed(() =>
     (store.user?.name || 'G').charAt(0).toUpperCase()
 );
 
-function handleLogout() {
-    store.logout();
+async function handleLogout() {
+    await store.logoutUser();
     router.push({ name: 'login' });
 }
 </script>
