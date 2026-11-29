@@ -39,6 +39,12 @@ const router = createRouter({
                     meta: { role: 'admin' },
                 },
                 {
+                    path: 'admin/iot',
+                    name: 'admin-iot',
+                    component: () => import('@/views/IotManagementView.vue'),
+                    meta: { role: 'admin' },
+                },
+                {
                     path: 'pengaturan',
                     name: 'pengaturan',
                     component: () => import('@/views/SettingsView.vue'),

@@ -1,97 +1,97 @@
-# MotoWash 🛵
+# MotoWash 🛵 — IoT QR Scanner & MQTT Integration
 
-Platform cuci motor digital untuk mengelola booking, antrean, proses pencucian,
-dan monitoring operasional dalam satu aplikasi.
+Platform antrean cuci dan servis motor digital terpadu yang dilengkapi sistem pemindai QR Code berbasis IoT (ESP32-CAM) dan integrasi protokol MQTT (Mosquitto).
 
-MotoWash menggunakan Laravel sebagai backend API dan Vue sebagai single-page
-application (SPA) untuk antarmuka customer, washer, dan admin.
+MotoWash menggunakan Laravel 13 sebagai backend API & pemrosesan event antrean, serta Vue 3 sebagai Single Page Application (SPA) untuk antarmuka Customer, Washer, dan Admin.
 
-## Fitur
+---
 
-- **Multi-role**: Customer, Washer, dan Admin.
-- **Autentikasi API**: Register, login, logout, dan informasi pengguna dengan
-  Laravel Sanctum.
-- **Dua mode booking**: Cuci Motor (Rp15.000, 15 menit) dan Service Motor
-  (biaya pengecekan awal Rp10.000, 20 menit).
-- **Service fleksibel**: Customer menuliskan keluhan atau kerusakan pada
-  catatan. Biaya suku cadang atau tindakan tambahan ditentukan setelah
-  pemeriksaan oleh petugas.
-- **Jadwal berbasis ketersediaan lokasi dan mode**: Satu slot aktif untuk
-  setiap kombinasi lokasi, jam, dan mode. Antrean Cuci Motor dan Service Motor
-  terpisah sehingga keduanya dapat berjalan pada lokasi dan jam yang sama.
-- **Urutan pelayanan**: Petugas melayani antrean berdasarkan jam pengambilan
-  paling awal, lintas mode layanan. Antrean yang tidak hadir dapat dilewati,
-  tetapi wajib diberi alasan dan tercatat sebagai `Dilewati`.
-- **Tiket booking**: QR pass visual untuk nomor antrean.
-- **Status antrean**: Daftar antrean berdasarkan status menunggu, proses, dan
-  selesai.
-- **Notifikasi pemanggilan**: Saat admin atau washer memanggil antrean,
-  customer terkait melihat notifikasi di Dashboard dan halaman Status Antrean.
-- **Panel admin**: Statistik antrean, ringkasan layanan, laporan hari ini,
-  kapasitas bay, pendapatan, dan tombol panggil antrean berikutnya.
-- **Board washer**: Mulai dan selesaikan pekerjaan dengan timer serta progress
-  pencucian.
-- **Sound effect**: Audio browser untuk booking, perubahan status, dan
-  pemanggilan antrean.
-- **Responsive UI**: Sidebar desktop dan navigasi bawah untuk perangkat mobile.
+## 📑 Daftar Isi Dokumentasi Lengkap
 
-> Notifikasi pemanggilan saat ini disinkronkan antar-tab pada browser yang sama
-> menggunakan `localStorage`. Untuk penggunaan lintas perangkat secara
-> real-time, integrasikan event backend dengan Laravel Broadcasting/WebSocket.
+Untuk panduan teknis mendalam, silakan merujuk pada dokumentasi di direktori [`docs/`](docs/):
 
-## Tech Stack
+1. **[Arsitektur Sistem](docs/architecture.md)** — Alur end-to-end Customer $\rightarrow$ Laravel $\rightarrow$ QR Code $\rightarrow$ ESP32-CAM $\rightarrow$ Mosquitto $\rightarrow$ Subscriber $\rightarrow$ MySQL $\rightarrow$ Realtime UI.
+2. **[Panduan Instalasi & Konfigurasi Mosquitto MQTT](docs/mqtt-setup.md)** — Instalasi broker di Windows/Linux, autentikasi, file ACL, dan konfigurasi SSL/TLS.
+3. **[Spesifikasi Topic & Payload MQTT](docs/mqtt-topic-payload.md)** — Format topic `motowash/devices/{device_id}/scan`, JSON schema QoS 1, dan definisi field.
+4. **[Sistem QR Code & Token Keamanan](docs/qr-system.md)** — Standar ISO/IEC 18004, format token `MW1:...`, SHA-256 hash lookup, dan komponen Vue 3.
+5. **[Panduan Integrasi Hardware ESP32-CAM](docs/esp32-cam-integration.md)** — Integrasi kamera OV2640, pinout multi-board, anti-duplicate debounce, dan flashing firmware.
+6. **[Panduan Pengujian & Simulasi Sistem](docs/testing.md)** — Uji coba melalui Artisan CLI, Web Admin Simulator, Mosquitto CLI, dan Automated PHPUnit tests.
+7. **[Template Firmware Arduino ESP32-CAM](firmware/MotoWash_Scanner/MotoWash_Scanner.ino)** — Source code C++ siap upload ke modul ESP32-CAM.
+
+---
+
+## ✨ Fitur Utama
+
+### 1. Customer
+- Registrasi dan login akun dengan Laravel Sanctum.
+- Booking Cuci Motor (Rp15.000, estimasi 15 menit) dan Service Motor (pengecekan awal Rp10.000, estimasi 20 menit).
+- **Tiket QR Pass Standar (ISO/IEC 18004)**: Kode QR nyata berkontras tinggi dan margin cukup yang siap dipindai kamera ESP32-CAM dari layar smartphone.
+- Pemantauan nomor antrean dan status pengerjaan secara berkala.
+
+### 2. Washer
+- Board antrean tugas masuk (`Cuci Motor` & `Service Motor`).
+- Mendukung pemanggilan status `Dipanggil` hasil pemindaian kamera gerbang.
+- Tombol mulai pencucian dengan timer otomatis dan visual progress ring.
+- Penyelesaian pencucian motor dan pencatatan riwayat hari ini.
+
+### 3. Admin & IoT Management
+- **Dashboard Statistik**: Monitoring antrean, kapasitas bay, dan total pendapatan.
+- **IoT Device Management (`/admin/iot`)**:
+  - Pendaftaran dan pengelolaan modul ESP32-CAM.
+  - Pengaturan nama, lokasi gate/bay, dan MQTT topic.
+  - Switch aktivasi perangkat (aktif/nonaktif) dan status heartbeat online/offline.
+  - Konfigurasi aturan transisi status (contoh: `menunggu` $\rightarrow$ `dipanggil`, `dipanggil` $\rightarrow$ `proses`, `proses` $\rightarrow$ `selesai`).
+- **Monitoring Scan Realtime**: Log pemindaian lengkap (waktu, ID device, nomor antrean, status transisi, dan alasan penolakan jika gagal).
+- **Simulator Scan Terintegrasi**: Fasilitas simulasi pemindaian QR langsung dari browser tanpa memerlukan hardware fisik saat tahap pengembangan.
+
+### 4. IoT & MQTT Backend Engine
+- **MQTT QoS 1 Subscriber**: Command artisan `php artisan mqtt:subscribe` dengan penanganan reconnect otomatis dan pemrosesan asinkron.
+- **Idempotency Berbasis `event_id`**: Menjamin pesan MQTT berulang akibat network retransmission tidak menggandakan perubahan antrean.
+- **Keamanan Data**: ESP32-CAM tidak pernah mengakses database langsung; seluruh validasi hak akses dan status dilakukan oleh `QueueScanService` di Laravel.
+
+---
+
+## 🛠️ Tech Stack
 
 | Layer | Teknologi |
-| --- | --- |
-| Backend | Laravel 13, PHP 8.3+, Laravel Sanctum |
-| Frontend | Vue 3, Pinia, Vue Router |
-| Styling | Tailwind CSS v4 dan CSS variables |
-| Build | Vite 8 |
-| Icons | Heroicons |
-| Database | MySQL atau SQLite sesuai konfigurasi `.env` |
-| Testing | PHPUnit |
+| :--- | :--- |
+| **Backend** | Laravel 13, PHP 8.3+, Laravel Sanctum, `php-mqtt/client` |
+| **Frontend** | Vue 3 (Composition API), Pinia, Vue Router, `qrcode` |
+| **Styling** | Tailwind CSS v4, Custom CSS Variables (Dark/Light mode) |
+| **Build Tool** | Vite 8 |
+| **IoT / Protokol** | ESP32-CAM (OV2640), Mosquitto MQTT Broker (QoS 1) |
+| **Database** | MySQL (Produksi & Local) / SQLite (Unit & Feature Testing) |
+| **Testing** | PHPUnit (Feature Tests) |
 
-## Persyaratan
+---
 
-- PHP 8.3 atau lebih baru
-- Composer
-- Node.js dan npm
-- MySQL/MariaDB jika menggunakan database MySQL
+## 🚀 Panduan Memulai Cepat
 
-## Instalasi
-
-### 1. Clone dan masuk ke folder proyek
-
+### 1. Clone & Setup Dependency
 ```bash
-git clone <url-repository>
+git clone https://github.com/akaafhz/MotoWash.git
 cd MotoWash
-```
 
-### 2. Instal dependency
-
-```bash
+# Install PHP dependencies
 composer install
+
+# Install Frontend dependencies
 npm install
 ```
 
-### 3. Siapkan environment
-
-Salin `.env.example` menjadi `.env`, lalu buat application key:
-
+### 2. Konfigurasi Environment (`.env`)
+Salin file `.env.example`:
 ```bash
+# Windows
 copy .env.example .env
-php artisan key:generate
-```
 
-Pada macOS/Linux, gunakan:
-
-```bash
+# Linux / macOS
 cp .env.example .env
+
 php artisan key:generate
 ```
 
-Sesuaikan koneksi database di `.env`. Contoh MySQL:
-
+Sesuaikan database MySQL dan broker MQTT di `.env`:
 ```env
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
@@ -99,136 +99,75 @@ DB_PORT=3306
 DB_DATABASE=motowash
 DB_USERNAME=root
 DB_PASSWORD=
+
+MQTT_HOST=127.0.0.1
+MQTT_PORT=1883
+MQTT_USERNAME=
+MQTT_PASSWORD=
+MQTT_CLIENT_ID=motowash-subscriber
+MQTT_SCAN_TOPIC=motowash/devices/+/scan
 ```
 
-### 4. Migrasi dan seed data
-
+### 3. Migrasi & Seeder Database
 ```bash
 php artisan migrate
 php artisan db:seed
 ```
+*Seeder akan membuat akun demo, daftar booking contoh dengan token QR valid, serta default perangkat IoT (`CAM-001`, `CAM-002`, `CAM-003`) beserta aturan transisinya.*
 
-### 5. Jalankan aplikasi
+### 4. Menjalankan Aplikasi
 
-Jalankan backend dan frontend di terminal terpisah:
+Jalankan service berikut pada terminal terpisah:
 
-Terminal 1:
+- **Terminal 1 (Backend Web Server)**:
+  ```bash
+  php artisan serve
+  ```
+- **Terminal 2 (Frontend Vite)**:
+  ```bash
+  npm run dev
+  ```
+- **Terminal 3 (MQTT Subscriber)** *(opsional saat menguji hardware)*:
+  ```bash
+  php artisan mqtt:subscribe
+  ```
 
+Buka browser pada: `http://localhost:8000`
+
+---
+
+## 🧪 Simulasi & Pengujian
+
+### A. Uji Coba Cepat dengan Simulator CLI
+Untuk menguji alur transisi tanpa perangkat keras fisik:
 ```bash
-php artisan serve
+# Menjalankan pemindaian otomatis pada antrean yang sedang menunggu
+php artisan mqtt:simulate-scan
+
+# Simulasi dengan parameter spesifik
+php artisan mqtt:simulate-scan --queue=A-01 --device=CAM-001
 ```
 
-Terminal 2:
-
+### B. Menjalankan Automated Feature Tests
 ```bash
-npm run dev
+# Jalankan seluruh test suite IoT & MQTT
+php artisan test --filter=IotMqttQrTest
+
+# Jalankan seluruh test suite aplikasi
+php artisan test
 ```
 
-Buka [http://localhost:8000](http://localhost:8000).
+---
 
-Untuk membuat asset production:
+## 👤 Akun Pengguna Demo
 
-```bash
-npm run build
-```
+| Role | Email | Password | Akses Halaman |
+| :--- | :--- | :--- | :--- |
+| **Customer** | `customer@motowash.id` | `password` | Buat Booking, Tiket QR Pass, Cek Status |
+| **Washer** | `washer@motowash.id` | `password` | Board Pengerjaan Cuci & Servis, Timer |
+| **Admin** | `admin@motowash.id` | `password` | Statistik Bay, Panggil Antrean, IoT Management |
 
-## Akun Demo
+---
 
-Jika akun demo tersedia setelah menjalankan seeder, gunakan kredensial berikut:
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Customer | customer@motowash.id | password |
-| Washer | washer@motowash.id | password |
-| Admin | admin@motowash.id | password |
-
-## Alur Pemanggilan Antrean
-
-1. Admin membuka halaman **Panel Admin**.
-2. Admin menekan **Panggil Antrean Berikutnya**.
-3. Nomor antrean berikutnya ditampilkan di panel admin.
-4. Customer dengan nama yang sesuai melihat notifikasi di:
-   - Dashboard customer.
-   - Halaman **Status Antrean**.
-5. Notifikasi aktif selama sekitar 10 detik.
-
-Untuk menguji alur ini pada versi frontend saat ini, buka panel admin dan
-halaman customer di dua tab pada browser yang sama.
-
-## Struktur Folder
-
-```text
-MotoWash/
-├── app/
-│   ├── Http/Controllers/Api/       # Controller endpoint API
-│   ├── Http/Middleware/            # Middleware role
-│   ├── Models/                     # Model User dan Booking
-│   └── Providers/                  # Service provider aplikasi
-├── bootstrap/                      # Bootstrap dan konfigurasi aplikasi
-├── config/                         # Konfigurasi Laravel
-├── database/
-│   ├── factories/                  # Factory untuk testing
-│   ├── migrations/                 # Struktur tabel database
-│   └── seeders/                    # Data awal aplikasi
-├── resources/
-│   ├── css/app.css                 # Design tokens dan style global
-│   └── js/
-│       ├── components/             # Komponen Vue yang dapat digunakan ulang
-│       ├── layouts/                # Layout utama dan navigasi
-│       ├── router/                 # Konfigurasi route Vue
-│       ├── stores/                 # State global Pinia
-│       └── views/                  # Halaman customer, washer, dan admin
-├── routes/
-│   ├── api.php                     # REST API v1
-│   ├── console.php                 # Artisan console routes
-│   └── web.php                     # Entry point SPA
-└── tests/                          # Unit dan feature tests
-```
-
-## API Endpoints
-
-Semua endpoint berada di bawah prefix `/api/v1`.
-
-### Public
-
-```text
-POST   /api/v1/register
-POST   /api/v1/login
-```
-
-### Membutuhkan autentikasi Sanctum
-
-```text
-POST   /api/v1/logout
-GET    /api/v1/me
-
-GET    /api/v1/bookings
-POST   /api/v1/bookings
-GET    /api/v1/bookings/{booking}
-PATCH  /api/v1/bookings/{booking}
-DELETE /api/v1/bookings/{booking}
-PATCH  /api/v1/bookings/{booking}/start
-PATCH  /api/v1/bookings/{booking}/finish
-
-GET    /api/v1/queue/live
-POST   /api/v1/queue/call-next
-GET    /api/v1/queue/stats
-```
-
-Endpoint booking dan queue memiliki pembatasan role sesuai kebutuhan operasi.
-Detail middleware role dapat dilihat pada route API dan
-`app/Http/Middleware/EnsureUserHasRole.php`.
-
-## Pengujian
-
-Jalankan seluruh test:
-
-```bash
-php artisan test --compact
-```
-
-Atau gunakan script Composer:
-
-```bash
-composer test
-```
+## 🔒 Lisensi
+Proyek ini dikembangkan di bawah lisensi MIT.

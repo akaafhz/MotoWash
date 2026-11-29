@@ -108,8 +108,8 @@
                         <div>
                             <div class="flex items-center gap-2 mb-1">
                                 <span class="text-2xl font-black tabular text-accent">{{ task.queueNumber }}</span>
-                                <span :class="task.status === 'proses' ? 'badge-process' : 'badge-waiting'">
-                                    {{ task.status === 'proses' ? 'Sedang Diservice' : 'Menunggu' }}
+                                <span :class="task.status === 'proses' ? 'badge-process' : (task.status === 'dipanggil' ? 'badge-process bg-amber-500/10 text-amber-500 border border-amber-500/30' : 'badge-waiting')">
+                                    {{ task.status === 'proses' ? 'Sedang Diservice' : (task.status === 'dipanggil' ? 'Dipanggil' : 'Menunggu') }}
                                 </span>
                             </div>
                             <p class="font-semibold text-primary">{{ task.customerName }}</p>
@@ -159,7 +159,7 @@
                         </div>
                     </div>
 
-                    <button v-if="task.status === 'menunggu'" @click="startWash(task)" class="btn-primary w-full py-3 text-base">
+                    <button v-if="task.status === 'menunggu' || task.status === 'dipanggil'" @click="startWash(task)" class="btn-primary w-full py-3 text-base">
                         ▶ Mulai Service
                     </button>
                     <button v-else @click="finishWash(task)" class="btn-primary w-full py-3 text-base">
@@ -196,7 +196,9 @@
                         <div class="flex-1 min-w-0">
                             <div class="flex items-center gap-2 mb-0.5 flex-wrap">
                                 <p class="font-semibold text-primary">{{ task.customerName }}</p>
-                                <span class="badge-waiting">Menunggu</span>
+                                <span :class="task.status === 'dipanggil' ? 'badge-process bg-amber-500/10 text-amber-500 border border-amber-500/30' : 'badge-waiting'">
+                                    {{ task.status === 'dipanggil' ? 'Dipanggil' : 'Menunggu' }}
+                                </span>
                                 <span class="text-xs text-muted px-1.5 py-0.5 rounded bg-surface-2">{{ task.serviceType }}</span>
                             </div>
                             <p class="text-sm text-muted">{{ task.bikeModel }} · <span class="font-mono text-xs">{{ task.platNomor }}</span></p>
@@ -239,13 +241,32 @@ import { CheckCircleIcon } from '@heroicons/vue/24/outline';
 const store = useAppStore();
 const tick = ref(0);
 let interval;
+let pollInterval;
 
-onMounted(() => { interval = setInterval(() => tick.value++, 1000); });
-onUnmounted(() => clearInterval(interval));
+onMounted(() => {
+    store.fetchTasks();
+    interval = setInterval(() => tick.value++, 1000);
+    pollInterval = setInterval(() => store.fetchTasks(), 5000);
+});
 
-const waitingTasks = computed(() => store.tasksByStatus.menunggu
-    .filter(task => task.serviceType === 'Cuci Motor')
-    .sort(sortBySchedule));
+onUnmounted(() => {
+    clearInterval(interval);
+    clearInterval(pollInterval);
+});
+
+const waitingTasks = computed(() => {
+    const list = [
+        ...(store.tasksByStatus.dipanggil || []),
+        ...(store.tasksByStatus.menunggu || []),
+    ];
+    return list
+        .filter(task => task.serviceType === 'Cuci Motor')
+        .sort((a, b) => {
+            if (a.status === 'dipanggil' && b.status !== 'dipanggil') return -1;
+            if (b.status === 'dipanggil' && a.status !== 'dipanggil') return 1;
+            return sortBySchedule(a, b);
+        });
+});
 const activeTasks = computed(() => store.tasksByStatus.proses.filter(task => task.serviceType === 'Cuci Motor'));
 const serviceTasks = computed(() => store.tasks
     .filter(task => task.serviceType === 'Service Motor' && task.status !== 'selesai')

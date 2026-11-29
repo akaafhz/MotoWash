@@ -132,42 +132,64 @@ const demoAccounts = [
     { role: 'admin', label: 'Admin', icon: ChartBarIcon, name: 'Admin Lapak', email: 'admin@motowash.id' },
 ];
 
-function quickLogin(demo) {
-    store.setAuth(
-        { name: demo.name, email: demo.email, role: demo.role },
-        'demo-token-' + demo.role
-    );
-    router.push('/');
+async function quickLogin(demo) {
+    loading.value = true;
+    error.value = '';
+    try {
+        const res = await window.axios.post('/login', {
+            email: demo.email,
+            password: 'password',
+        });
+        store.setAuth(res.data.user, res.data.token);
+        if (typeof store.fetchTasks === 'function') {
+            await store.fetchTasks();
+        }
+        router.push('/');
+    } catch {
+        store.setAuth(
+            { name: demo.name, email: demo.email, role: demo.role },
+            'demo-token-' + demo.role
+        );
+        router.push('/');
+    } finally {
+        loading.value = false;
+    }
 }
 
 async function handleSubmit() {
     loading.value = true;
     error.value = '';
 
-    // Simulate API call - in production, this calls Laravel API
-    await new Promise(r => setTimeout(r, 800));
-
     try {
         if (isRegister.value) {
             if (form.password.length < 6) {
                 error.value = 'Password minimal 6 karakter';
+                loading.value = false;
                 return;
             }
-            store.setAuth(
-                { name: form.name, email: form.email, role: 'customer' },
-                'user-token-' + Date.now()
-            );
+            const res = await window.axios.post('/register', {
+                name: form.name,
+                email: form.email,
+                password: form.password,
+            });
+            store.setAuth(res.data.user, res.data.token);
+            if (typeof store.fetchTasks === 'function') {
+                await store.fetchTasks();
+            }
+            router.push('/');
         } else {
-            // Demo: any credentials work
-            const name = form.email.split('@')[0];
-            store.setAuth(
-                { name: name.charAt(0).toUpperCase() + name.slice(1), email: form.email, role: 'customer' },
-                'user-token-' + Date.now()
-            );
+            const res = await window.axios.post('/login', {
+                email: form.email,
+                password: form.password,
+            });
+            store.setAuth(res.data.user, res.data.token);
+            if (typeof store.fetchTasks === 'function') {
+                await store.fetchTasks();
+            }
+            router.push('/');
         }
-        router.push('/');
     } catch (e) {
-        error.value = 'Terjadi kesalahan. Coba lagi.';
+        error.value = e.response?.data?.message || 'Login gagal. Periksa kembali email dan password.';
     } finally {
         loading.value = false;
     }

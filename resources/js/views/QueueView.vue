@@ -97,9 +97,14 @@
                                 <p class="font-semibold text-primary">{{ task.customerName }}</p>
                                 <span :class="statusBadgeClass(task.status)">{{ statusLabel(task.status) }}</span>
                                 <span class="text-xs text-muted px-1.5 py-0.5 rounded bg-surface-2">{{ task.serviceType }}</span>
+                                <span v-if="task.paymentStatus === 'paid'" class="text-[11px] font-semibold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                                    ✓ Lunas ({{ (task.paymentMethod || 'QRIS').toUpperCase() }})
+                                </span>
+                                <span v-else-if="task.paymentMethod === 'cash'" class="text-[11px] font-semibold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
+                                    ⏳ Bayar di Kasir
+                                </span>
                             </div>
-                            <p class="text-sm text-muted">🛵 {{ task.bikeModel }} · <span class="font-mono">{{ task.platNomor }}</span></p>
-                            <p class="text-xs text-muted mt-0.5">📍 {{ task.location }}</p>
+                            <p class="text-sm text-muted">{{ task.vehicleType === 'mobil' ? '🚗' : '🛵' }} {{ task.bikeModel }} · <span class="font-mono font-bold text-primary">{{ task.platNomor }}</span></p>
                             <p v-if="task.status === 'dilewati'" class="text-xs text-slate-500 mt-1">
                                 Alasan dilewati: {{ task.skipReason || 'Tidak dicatat' }}
                             </p>
@@ -126,7 +131,7 @@
 
                         <!-- QR -->
                         <div class="hidden sm:block shrink-0">
-                            <QRPlaceholder :value="task.queueNumber" :size="60" />
+                            <QRCodeDisplay :value="task.qr_token || task.qrToken || ('MW1:' + task.queueNumber)" :size="64" />
                         </div>
                     </div>
                 </div>
@@ -144,18 +149,29 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useAppStore } from '@/stores/app';
 import { QueueListIcon, SpeakerWaveIcon } from '@heroicons/vue/24/outline';
-import QRPlaceholder from '@/components/QRPlaceholder.vue';
+import QRCodeDisplay from '@/components/QRCodeDisplay.vue';
 
 const store = useAppStore();
 const activeFilter = ref('all');
 let ticker;
+let fetchTicker;
 
-onMounted(() => { ticker = setInterval(store.syncQueueCall, 1000); });
-onUnmounted(() => clearInterval(ticker));
+onMounted(() => {
+    store.syncQueueCall();
+    store.fetchTasks();
+    ticker = setInterval(store.syncQueueCall, 1000);
+    fetchTicker = setInterval(store.fetchTasks, 5000);
+});
+
+onUnmounted(() => {
+    clearInterval(ticker);
+    clearInterval(fetchTicker);
+});
 
 const filters = computed(() => [
     { key: 'all', label: 'Semua', count: store.tasks.length },
     { key: 'menunggu', label: 'Menunggu', count: store.tasksByStatus.menunggu.length },
+    { key: 'dipanggil', label: 'Dipanggil', count: store.tasksByStatus.dipanggil.length },
     { key: 'proses', label: 'Proses', count: store.tasksByStatus.proses.length },
     { key: 'selesai', label: 'Selesai', count: store.tasksByStatus.selesai.length },
     { key: 'dilewati', label: 'Dilewati', count: store.tasksByStatus.dilewati.length },
@@ -168,16 +184,28 @@ const filteredTasks = computed(() => {
 
 const summary = computed(() => [
     { label: 'Menunggu', count: store.stats.menunggu, color: '#c26a2d' },
+    { label: 'Dipanggil', count: store.tasksByStatus.dipanggil.length, color: '#0f766e' },
     { label: 'Sedang Dicuci', count: store.stats.proses, color: '#6b7280' },
     { label: 'Selesai', count: store.stats.selesai, color: '#3f8067' },
-    { label: 'Dilewati', count: store.tasksByStatus.dilewati.length, color: '#64748b' },
 ]);
 
 function statusBadgeClass(s) {
-    return { menunggu: 'badge-waiting', proses: 'badge-process', selesai: 'badge-done', dilewati: 'badge-skipped' }[s];
+    return {
+        menunggu: 'badge-waiting',
+        dipanggil: 'badge-waiting border-accent text-accent',
+        proses: 'badge-process',
+        selesai: 'badge-done',
+        dilewati: 'badge-skipped',
+    }[s] || 'badge-waiting';
 }
 function statusLabel(s) {
-    return { menunggu: 'Menunggu', proses: 'Sedang Dicuci', selesai: 'Selesai', dilewati: 'Dilewati' }[s] || s;
+    return {
+        menunggu: 'Menunggu',
+        dipanggil: 'Dipanggil',
+        proses: 'Sedang Dicuci',
+        selesai: 'Selesai',
+        dilewati: 'Dilewati',
+    }[s] || s;
 }
 
 function getElapsed(task) {

@@ -1,38 +1,155 @@
 <template>
     <div class="page-shell p-4 md:p-6 lg:p-8 space-y-6">
-        <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+        <!-- Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-                <p class="label">Admin · Monitoring</p>
-                <h1 class="text-2xl font-bold text-primary mt-1">Panel Operasional</h1>
-                <p class="text-muted text-sm">Monitoring real-time antrean, kapasitas & pendapatan</p>
+                <p class="label">Admin · Operasional</p>
+                <h1 class="text-2xl font-bold text-primary mt-1">Panel Kasir & Kontrol Cuci</h1>
+                <p class="text-muted text-sm mt-0.5">Kelola verifikasi pembayaran, antrean cuci, dan status pengambilan</p>
             </div>
-            <div class="sm:ml-auto">
+            <div class="flex items-center gap-2">
                 <button
                     @click="callNext"
-                    class="btn-primary px-6 py-3 text-base w-full sm:w-auto flex items-center gap-2 justify-center"
+                    class="btn-secondary px-4 py-2 text-xs sm:text-sm flex items-center gap-2 justify-center"
                     :disabled="store.tasksByStatus.menunggu.length === 0"
                 >
-                    <SpeakerWaveIcon class="w-5 h-5" />
+                    <SpeakerWaveIcon class="w-4 h-4 text-accent" />
                     Panggil Antrean Berikutnya
                 </button>
             </div>
         </div>
 
-        <!-- Call Banner -->
-        <Transition name="bounce">
-            <div v-if="calledQueue" class="card p-5 glow-cyan flex items-center gap-4">
-                <div class="w-14 h-14 rounded-2xl flex items-center justify-center animate-bounce" style="background: var(--color-accent)">
-                    <SpeakerWaveIcon class="w-7 h-7 text-white" />
-                </div>
+        <!-- 1. CHECK-IN CEPAT / INPUT NOMOR ANTREAN MANUAL -->
+        <div class="card p-5 bg-gradient-to-r from-surface to-surface-2 border border-theme shadow-sm">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
-                    <p class="label">📢 Dipanggil!</p>
-                    <p class="text-3xl font-black tabular mt-0.5" style="color: var(--color-accent)">{{ calledQueue.queueNumber }}</p>
-                    <p class="text-sm text-muted">{{ calledQueue.customerName }} · {{ calledQueue.location }}</p>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-accent animate-ping" />
+                        <p class="label font-bold text-accent">Check-in Antrean (Scan / Manual)</p>
+                    </div>
+                    <h2 class="text-base font-bold text-primary mt-1">Input Kode Antrean Pembeli</h2>
+                    <p class="text-xs text-muted">
+                        Ketik kode antrean (contoh: <span class="font-mono font-bold text-accent">C-07</span>) saat pembeli tiba untuk langsung didaftarkan ke antrean cuci
+                    </p>
+                </div>
+                <form @submit.prevent="handleCheckIn" class="flex gap-2 w-full lg:w-auto">
+                    <input
+                        v-model="manualQueueInput"
+                        type="text"
+                        class="input-field font-mono uppercase tracking-wider text-sm px-4 py-2.5 w-full sm:w-64"
+                        placeholder="Contoh: C-07..."
+                        required
+                    />
+                    <button
+                        type="submit"
+                        :disabled="checkingIn"
+                        class="btn-primary text-sm px-5 py-2.5 shrink-0 flex items-center gap-2 cursor-pointer"
+                    >
+                        <span v-if="checkingIn" class="flex items-center gap-1.5">
+                            <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                            Memproses...
+                        </span>
+                        <span v-else>✓ Check-in / Daftarkan</span>
+                    </button>
+                </form>
+            </div>
+
+            <!-- Feedback Alert -->
+            <div
+                v-if="checkInResult"
+                class="mt-3 p-3.5 rounded-xl text-xs flex items-center justify-between gap-2 transition-all"
+                :class="checkInResult.success ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-red-500/10 text-red-400 border border-red-500/30'"
+            >
+                <div class="flex items-center gap-2">
+                    <span class="text-base">{{ checkInResult.success ? '✓' : '⚠️' }}</span>
+                    <span class="font-medium">{{ checkInResult.message }}</span>
+                </div>
+                <button type="button" @click="checkInResult = null" class="text-xs opacity-75 hover:opacity-100 cursor-pointer">✕</button>
+            </div>
+        </div>
+
+        <!-- 2. VERIFIKASI BUKTI PEMBAYARAN QRIS MASUK -->
+        <section class="card p-5 border-2" :class="pendingProofs.length ? 'border-amber-500/50 glow-cyan' : 'border-theme'">
+            <div class="flex items-center justify-between gap-3 mb-4">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-2xl">📸</span>
+                    <div>
+                        <h2 class="text-base font-bold text-primary">Verifikasi Bukti Pembayaran QRIS</h2>
+                        <p class="text-xs text-muted">Periksa kesesuaian transfer sebelum barcode pembeli diaktifkan</p>
+                    </div>
+                </div>
+                <span
+                    class="text-xs font-bold px-3 py-1 rounded-full"
+                    :class="pendingProofs.length ? 'bg-amber-500 text-white animate-pulse' : 'bg-surface-2 text-muted'"
+                >
+                    {{ pendingProofs.length }} Bukti Menunggu Persetujuan
+                </span>
+            </div>
+
+            <!-- List Bukti yang Menunggu Verifikasi -->
+            <div v-if="pendingProofs.length" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div
+                    v-for="task in pendingProofs"
+                    :key="task.id"
+                    class="rounded-2xl border border-amber-500/30 bg-surface-2/60 p-4 space-y-3 shadow-sm hover:border-amber-400 transition-all"
+                >
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <span class="font-black text-lg text-accent font-mono">{{ task.queueNumber }}</span>
+                            <p class="text-xs font-bold text-primary mt-0.5">
+                                {{ task.vehicleType === 'mobil' ? '🚗 Mobil' : '🛵 Motor' }} · {{ task.bikeModel }}
+                            </p>
+                            <p class="text-[11px] font-mono text-muted">{{ task.platNomor }} · {{ task.scheduledTime }} WIB</p>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-[10px] text-muted block">Tagihan:</span>
+                            <span class="text-sm font-black text-accent">
+                                Rp {{ Number(task.paymentAmount || 15000).toLocaleString('id-ID') }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Gambar Bukti Transfer -->
+                    <div class="relative rounded-xl overflow-hidden bg-black/30 border border-theme aspect-video flex items-center justify-center group cursor-pointer"
+                        @click="openProofModal(task.paymentProof)"
+                    >
+                        <img
+                            v-if="task.paymentProof"
+                            :src="task.paymentProof"
+                            alt="Bukti Transfer"
+                            class="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                        />
+                        <div v-else class="text-xs text-muted">Tidak ada gambar</div>
+                        <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-semibold gap-1">
+                            <span>🔍 Klik untuk Perbesar</span>
+                        </div>
+                    </div>
+
+                    <!-- Tombol Setujui / Tolak -->
+                    <div class="grid grid-cols-2 gap-2 pt-1">
+                        <button
+                            type="button"
+                            @click="handleVerify(task, true)"
+                            class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                            <span>✓</span> Setujui (Valid)
+                        </button>
+                        <button
+                            type="button"
+                            @click="handleVerify(task, false)"
+                            class="px-3 py-2 rounded-xl bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/30 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                            <span>✕</span> Tolak (Salah)
+                        </button>
+                    </div>
                 </div>
             </div>
-        </Transition>
+            <p v-else class="text-xs text-muted py-3 text-center">
+                ✓ Tidak ada bukti pembayaran baru yang menunggu verifikasi.
+            </p>
+        </section>
 
-        <!-- Revenue & Stats Row -->
+        <!-- STATISTIK RINGKAS -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="stat-card" v-for="s in statCards" :key="s.label">
                 <p class="label mb-2">{{ s.label }}</p>
@@ -41,294 +158,257 @@
             </div>
         </div>
 
-        <!-- Service and report summary -->
-        <section>
-            <div class="flex items-end justify-between gap-4 mb-3">
+        <!-- 3. KONTROL ANTREAN & SELESAIKAN CUCI -->
+        <section class="card overflow-hidden">
+            <div class="p-5 border-b border-theme flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <p class="label">Insight Operasional</p>
-                    <h2 class="text-lg font-bold text-primary mt-1">Ringkasan layanan & laporan hari ini</h2>
+                    <h2 class="font-bold text-primary text-base">Semua Antrean Hari Ini</h2>
+                    <p class="text-xs text-muted mt-0.5">Monitoring antrean masuk, proses cuci, dan klik selesaikan cuci untuk notifikasi customer</p>
                 </div>
-                <p class="hidden sm:block text-xs text-muted">Data diperbarui secara real-time</p>
+                <div class="flex items-center gap-2">
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-surface-2 text-muted font-medium">
+                        {{ store.tasks.length }} total pesanan
+                    </span>
+                </div>
             </div>
-            <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
-                <div class="card p-5 h-full">
-                    <div class="flex items-start justify-between gap-4 mb-5">
-                        <div>
-                            <p class="label">Ringkasan Layanan</p>
-                            <p class="text-sm text-muted mt-1">Distribusi order berdasarkan layanan.</p>
-                        </div>
-                        <div class="w-10 h-10 rounded-xl bg-surface-2 flex items-center justify-center shrink-0">
-                            <ChartBarIcon class="w-5 h-5 text-accent" />
-                        </div>
-                    </div>
-                    <div class="space-y-4">
-                        <div v-for="service in serviceSummary" :key="service.name">
-                            <div class="flex items-center justify-between gap-4 text-sm mb-2">
-                                <span class="font-semibold text-primary">{{ service.name }}</span>
-                                <span class="text-xs text-muted text-right">{{ service.count }} order · {{ service.revenue }}</span>
-                            </div>
-                            <div class="h-2.5 rounded-full bg-surface-2 overflow-hidden">
-                                <div class="h-full rounded-full" :style="{ width: service.percent + '%', background: service.color }" />
-                            </div>
-                        </div>
-                    </div>
-                    <div class="mt-5 pt-4 border-t border-theme flex items-center justify-between text-xs">
-                        <span class="text-muted">Total order tercatat</span>
-                        <span class="font-bold text-primary">{{ store.tasks.length }} order</span>
-                    </div>
-                </div>
 
-                <div class="card p-5 h-full">
-                    <div class="flex items-start justify-between gap-4 mb-5">
-                        <div>
-                            <p class="label">Laporan Hari Ini</p>
-                            <p class="text-sm text-muted mt-1">Ringkasan yang siap ditinjau admin.</p>
-                        </div>
-                        <span class="badge-done shrink-0">Aktif</span>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div class="rounded-xl bg-surface-2 p-4">
-                            <p class="text-xs text-muted">Rata-rata antrean</p>
-                            <p class="text-xl font-bold text-primary mt-1">{{ averageQueueTime }} mnt</p>
-                        </div>
-                        <div class="rounded-xl bg-surface-2 p-4">
-                            <p class="text-xs text-muted">Tingkat selesai</p>
-                            <p class="text-xl font-bold text-primary mt-1">{{ completionRate }}%</p>
-                        </div>
-                        <div class="rounded-xl bg-surface-2 p-4">
-                            <p class="text-xs text-muted">Bay tersedia</p>
-                            <p class="text-xl font-bold text-primary mt-1">{{ bays.length - busyBays }}/{{ bays.length }}</p>
-                        </div>
-                        <div class="rounded-xl bg-surface-2 p-4">
-                            <p class="text-xs text-muted">Omzet selesai</p>
-                            <p class="text-xl font-bold text-primary mt-1">Rp {{ store.stats.pendapatan.toLocaleString('id-ID') }}</p>
-                        </div>
-                    </div>
-                    <div class="mt-5 pt-4 border-t border-theme flex items-center justify-between text-xs">
-                        <span class="text-muted">Status operasional</span>
-                        <span class="font-semibold text-accent">{{ busyBays }}/{{ bays.length }} bay sedang digunakan</span>
-                    </div>
-                </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-theme bg-surface-2 text-xs font-semibold text-muted uppercase tracking-wider">
+                            <th class="text-left px-4 py-3">No</th>
+                            <th class="text-left px-4 py-3">Customer & Kendaraan</th>
+                            <th class="text-left px-4 py-3">Layanan & Jam</th>
+                            <th class="text-left px-4 py-3">Status Verifikasi</th>
+                            <th class="text-left px-4 py-3">Status Cuci</th>
+                            <th class="text-right px-4 py-3">Aksi Petugas</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-theme">
+                        <tr
+                            v-for="task in store.tasks"
+                            :key="task.id"
+                            class="hover:bg-surface-2/60 transition-colors"
+                            :class="task.status === 'proses' ? 'bg-accent/5' : ''"
+                        >
+                            <td class="px-4 py-3 font-mono font-bold text-accent text-base">
+                                {{ task.queueNumber }}
+                            </td>
+                            <td class="px-4 py-3">
+                                <p class="font-bold text-primary">
+                                    {{ task.vehicleType === 'mobil' ? '🚗' : '🛵' }} {{ task.bikeModel }}
+                                </p>
+                                <p class="text-xs font-mono text-muted">{{ task.platNomor }} · {{ task.customerName }}</p>
+                            </td>
+                            <td class="px-4 py-3">
+                                <span class="text-xs font-semibold text-primary block">{{ task.serviceType }}</span>
+                                <span class="text-xs text-muted tabular">Pukul {{ task.scheduledTime }} WIB</span>
+                                <span class="text-xs font-black text-accent block mt-0.5">
+                                    Rp {{ Number(task.paymentAmount || 15000).toLocaleString('id-ID') }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3">
+                                <div class="space-y-1">
+                                    <span v-if="task.paymentStatus === 'paid'" class="badge-done block w-fit">
+                                        ✓ Lunas & Barcode Aktif
+                                    </span>
+                                    <span v-else-if="task.paymentStatus === 'pending_verification'" class="badge-waiting block w-fit">
+                                        ⏳ Menunggu Verifikasi
+                                    </span>
+                                    <span v-else-if="task.paymentStatus === 'rejected'" class="badge-skipped block w-fit">
+                                        ❌ Ditolak Admin
+                                    </span>
+                                    <span v-else class="text-xs text-muted block">
+                                        Belum Bayar
+                                    </span>
+
+                                    <!-- Tombol Cepat Set Lunas Manual -->
+                                    <button
+                                        v-if="task.paymentStatus !== 'paid'"
+                                        type="button"
+                                        @click="store.confirmPayment(task.id)"
+                                        class="text-[10px] text-accent font-semibold hover:underline cursor-pointer"
+                                    >
+                                        + Set Lunas Tunai / Override
+                                    </button>
+                                </div>
+                            </td>
+                            <td class="px-4 py-3">
+                                <span :class="statusBadgeClass(task.status)">
+                                    {{ statusLabel(task.status) }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3 text-right">
+                                <div class="flex items-center justify-end gap-2">
+                                    <!-- Tombol Mulai Cuci (Jika masih menunggu & barcode aktif) -->
+                                    <button
+                                        v-if="['menunggu', 'dipanggil'].includes(task.status)"
+                                        type="button"
+                                        @click="handleCheckInItem(task)"
+                                        class="btn-primary px-3 py-1 text-xs cursor-pointer"
+                                    >
+                                        Mulai Cuci
+                                    </button>
+
+                                    <!-- TOMBOL SELESAIKAN CUCI (NOTIFIKASI KE CUSTOMER) -->
+                                    <button
+                                        v-if="task.status === 'proses'"
+                                        type="button"
+                                        @click="handleCompleteWash(task)"
+                                        class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1 shadow-md transition-all cursor-pointer animate-pulse"
+                                        title="Selesaikan cuci dan beri notif ke customer"
+                                    >
+                                        <span>✨</span> Selesaikan Cuci
+                                    </button>
+
+                                    <span v-if="task.status === 'selesai'" class="text-xs font-semibold text-emerald-500 flex items-center gap-1">
+                                        <span>✓</span> Sudah Diambil / Selesai
+                                    </span>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
         </section>
 
-        <!-- Bay Capacity -->
-        <div>
-            <p class="label mb-3">Kapasitas Bay ({{ busyBays }}/{{ bays.length }} Terpakai)</p>
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div
-                    v-for="bay in bays"
-                    :key="bay.id"
-                    class="card p-4 cursor-pointer card-hover"
-                    :class="bay.task ? 'border-l-4' : ''"
-                    :style="bay.task ? 'border-left-color: var(--color-accent)' : ''"
-                    @click="bay.task ? null : null"
-                >
-                    <div class="flex items-center justify-between mb-3">
-                        <p class="font-bold text-sm text-primary">Bay {{ bay.id }}</p>
-                        <span
-                            class="w-2.5 h-2.5 rounded-full"
-                            :class="bay.task ? 'bg-blue-400 animate-pulse' : 'bg-green-400'"
-                        />
-                    </div>
-                    <div v-if="bay.task">
-                        <p class="text-xs font-semibold text-accent">{{ bay.task.queueNumber }}</p>
-                        <p class="text-xs text-primary font-medium mt-0.5 truncate">{{ bay.task.customerName }}</p>
-                        <p class="text-xs text-muted mt-0.5 truncate">{{ bay.task.bikeModel }}</p>
-                        <div class="mt-2 h-1 rounded-full bg-surface-2 overflow-hidden">
-                            <div
-                                class="h-full rounded-full"
-                                style="background: var(--color-accent); transition: width 1s linear"
-                                :style="{ width: getProgress(bay.task) + '%' }"
-                            />
-                        </div>
-                    </div>
-                    <div v-else class="text-center py-2">
-                        <p class="text-xs text-green-500 font-semibold">✓ Kosong</p>
-                        <p class="text-[10px] text-muted">Siap pakai</p>
+        <!-- MODAL PREVIEW BUKTI TRANSFER BESAR -->
+        <Teleport to="body">
+            <div
+                v-if="selectedProofModal"
+                class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+                @click.self="selectedProofModal = null"
+            >
+                <div class="relative max-w-lg w-full bg-slate-900 border border-slate-800 rounded-3xl p-5 text-center shadow-2xl">
+                    <button
+                        @click="selectedProofModal = null"
+                        class="absolute top-4 right-4 text-slate-400 hover:text-white p-2"
+                    >
+                        ✕
+                    </button>
+                    <h3 class="text-sm font-bold text-white mb-3">Foto Bukti Pembayaran QRIS</h3>
+                    <div class="rounded-2xl overflow-hidden bg-black/50 max-h-[70vh] flex items-center justify-center">
+                        <img :src="selectedProofModal" alt="Bukti Transfer" class="max-h-[65vh] object-contain rounded-xl" />
                     </div>
                 </div>
             </div>
-        </div>
-
-        <!-- Queue Board Table -->
-        <div>
-            <p class="label mb-3">Semua Antrean Hari Ini</p>
-            <div class="card overflow-hidden">
-                <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr class="border-b border-theme bg-surface-2">
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider">No</th>
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider">Customer</th>
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider hidden sm:table-cell">Motor</th>
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider hidden md:table-cell">Lokasi</th>
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider">Layanan</th>
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider">Status</th>
-                                <th class="text-left px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider">Pendapatan</th>
-                                <th class="text-right px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr
-                                v-for="task in store.tasks"
-                                :key="task.id"
-                                class="border-b border-theme hover:bg-surface-2 transition-colors"
-                            >
-                                <td class="px-4 py-3">
-                                    <span class="font-bold tabular text-accent">{{ task.queueNumber }}</span>
-                                </td>
-                                <td class="px-4 py-3">
-                                    <p class="font-medium text-primary">{{ task.customerName }}</p>
-                                    <p class="text-xs text-muted tabular">{{ task.scheduledTime }}</p>
-                                </td>
-                                <td class="px-4 py-3 text-muted hidden sm:table-cell text-xs">
-                                    {{ task.bikeModel }}<br>
-                                    <span class="font-mono">{{ task.platNomor }}</span>
-                                </td>
-                                <td class="px-4 py-3 text-muted hidden md:table-cell text-xs">{{ task.location }}</td>
-                                <td class="px-4 py-3">
-                                    <span class="text-xs px-1.5 py-0.5 rounded bg-surface-2 text-muted">{{ task.serviceType }}</span>
-                                </td>
-                                <td class="px-4 py-3">
-                                    <span :class="statusBadgeClass(task.status)">{{ statusLabel(task.status) }}</span>
-                                    <p v-if="task.status === 'dilewati'" class="text-[11px] text-muted mt-1">
-                                        Alasan: {{ task.skipReason || 'Tidak dicatat' }}
-                                    </p>
-                                </td>
-                                <td class="px-4 py-3 tabular text-sm" :class="task.status === 'selesai' ? 'text-green-500 font-semibold' : 'text-muted'">
-                                    {{ task.status === 'selesai' ? servicePrice(task.serviceType) : '-' }}
-                                </td>
-                                <td class="px-4 py-3 text-right">
-                                    <div class="flex gap-1 justify-end">
-                                        <button
-                                            v-if="task.status === 'menunggu' && store.canStartTask(task.id)"
-                                            @click="store.startWash(task.id)"
-                                            class="px-2 py-1 rounded text-xs btn-primary"
-                                        >
-                                            Mulai
-                                        </button>
-                                        <button
-                                            v-if="task.status === 'menunggu'"
-                                            @click="skipTask(task)"
-                                            class="px-2 py-1 rounded text-xs btn-secondary"
-                                        >
-                                            Skip
-                                        </button>
-                                        <button
-                                            v-if="task.status === 'proses'"
-                                            @click="store.finishWash(task.id)"
-                                            class="px-2 py-1 rounded text-xs bg-green-500 hover:bg-green-600 text-white font-semibold transition-colors"
-                                        >
-                                            Selesai
-                                        </button>
-                                        <span v-if="task.status === 'selesai'" class="text-xs text-green-500">✓</span>
-                                    </div>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+        </Teleport>
     </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useAppStore } from '@/stores/app';
-import { SpeakerWaveIcon, ChartBarIcon } from '@heroicons/vue/24/outline';
+import { SpeakerWaveIcon } from '@heroicons/vue/24/outline';
 
 const store = useAppStore();
-const calledQueue = ref(null);
-const tick = ref(0);
-let interval;
+const manualQueueInput = ref('');
+const checkingIn = ref(false);
+const checkInResult = ref(null);
+const selectedProofModal = ref(null);
 
-onMounted(() => { interval = setInterval(() => tick.value++, 1000); });
-onUnmounted(() => clearInterval(interval));
+let fetchInterval;
 
-const busyBays = computed(() => store.tasksByStatus.proses.length);
+onMounted(() => {
+    store.fetchTasks();
+    fetchInterval = setInterval(store.fetchTasks, 4000);
+});
 
-const bays = computed(() => {
-    const active = store.tasksByStatus.proses;
-    return [1, 2, 3, 4].map(id => ({
-        id,
-        task: active[id - 1] || null,
-    }));
+onUnmounted(() => {
+    clearInterval(fetchInterval);
+});
+
+// Daftar antrean yang mengunggah bukti bayar dan menunggu verifikasi
+const pendingProofs = computed(() => {
+    return store.tasks.filter(t => t.paymentStatus === 'pending_verification' && t.paymentProof);
 });
 
 const statCards = computed(() => [
-    { label: 'Total Antrean', value: store.stats.total, sub: 'Hari ini' },
-    { label: 'Menunggu', value: store.stats.menunggu, sub: 'Belum dikerjakan' },
-    { label: 'Sedang Proses', value: store.stats.proses, sub: `${busyBays.value}/4 bay aktif` },
-    { label: 'Pendapatan', value: `Rp ${(store.stats.pendapatan / 1000).toFixed(0)}K`, sub: `${store.stats.selesai} order selesai` },
+    { label: 'Total Pesanan', value: store.stats.total, sub: 'Hari ini' },
+    { label: 'Perlu Verifikasi', value: pendingProofs.value.length, sub: 'Bukti transfer QRIS' },
+    { label: 'Sedang Dicuci', value: store.tasksByStatus.proses.length, sub: 'Di area cuci' },
+    { label: 'Selesai', value: store.stats.selesai, sub: 'Siap diambil / beres' },
 ]);
 
-const serviceSummary = computed(() => {
-    const definitions = [
-        { name: 'Cuci Motor', color: '#0f766e', price: 15000 },
-        { name: 'Service Motor', color: '#c26a2d', price: 10000 },
-    ];
-    const total = store.tasks.length || 1;
+function statusBadgeClass(s) {
+    return {
+        menunggu: 'badge-waiting',
+        dipanggil: 'badge-waiting border-accent text-accent',
+        proses: 'badge-process',
+        selesai: 'badge-done',
+        dilewati: 'badge-skipped',
+    }[s] || 'badge-waiting';
+}
 
-    return definitions.map(service => {
-        const count = store.tasks.filter(task => task.serviceType === service.name).length;
-        return {
-            ...service,
-            count,
-            percent: Math.max((count / total) * 100, count ? 8 : 0),
-            revenue: `Rp ${(store.tasks.filter(task => task.serviceType === service.name && task.status === 'selesai').length * service.price).toLocaleString('id-ID')}`,
-        };
-    });
-});
+function statusLabel(s) {
+    return {
+        menunggu: 'Menunggu',
+        dipanggil: 'Dipanggil',
+        proses: 'Sedang Dicuci',
+        selesai: 'Selesai & Siap Diambil',
+        dilewati: 'Dilewati',
+    }[s] || s;
+}
 
-const averageQueueTime = computed(() => {
-    if (!store.tasks.length) return 0;
-    const totalMinutes = store.tasks.reduce((total, task) => {
-        if (!task.startedAt) return total;
-        return total + Math.max(0, (new Date(task.startedAt) - new Date(task.createdAt)) / 60000);
-    }, 0);
-    return Math.round(totalMinutes / store.tasks.length);
-});
+function openProofModal(proofUrl) {
+    if (proofUrl) selectedProofModal.value = proofUrl;
+}
 
-const completionRate = computed(() => Math.round((store.stats.selesai / Math.max(store.stats.total, 1)) * 100));
-
-function callNext() {
-    const next = store.callNextQueue();
-    if (next) {
-        calledQueue.value = next;
-        setTimeout(() => calledQueue.value = null, 6000);
+async function handleCheckIn() {
+    if (!manualQueueInput.value?.trim()) return;
+    checkingIn.value = true;
+    checkInResult.value = null;
+    try {
+        const res = await store.checkInQueue(manualQueueInput.value.trim());
+        checkInResult.value = res;
+        if (res.success) {
+            manualQueueInput.value = '';
+            store.fetchTasks();
+            setTimeout(() => {
+                if (checkInResult.value?.success) checkInResult.value = null;
+            }, 6000);
+        }
+    } catch (err) {
+        checkInResult.value = { success: false, message: 'Gagal check-in antrean.' };
+    } finally {
+        checkingIn.value = false;
     }
 }
 
-function skipTask(task) {
-    const reason = window.prompt(`Alasan skip antrean ${task.queueNumber}:`);
-    if (reason?.trim()) store.skipTask(task.id, reason);
+async function handleCheckInItem(task) {
+    const res = await store.checkInQueue(task.queueNumber);
+    alert(res.message);
+    store.fetchTasks();
 }
 
-function statusBadgeClass(s) {
-    return { menunggu: 'badge-waiting', proses: 'badge-process', selesai: 'badge-done', dilewati: 'badge-skipped' }[s];
+async function handleVerify(task, isValid) {
+    let reason = '';
+    if (!isValid) {
+        reason = window.prompt(`Alasan tolak bukti transfer ${task.queueNumber}:`, 'Bukti pembayaran tidak sesuai atau tidak terbaca.') || '';
+        if (!reason) return;
+    }
+
+    try {
+        await store.verifyPayment(task.id, isValid, reason);
+        store.fetchTasks();
+    } catch (err) {
+        console.error('Gagal verifikasi pembayaran:', err);
+    }
 }
-function statusLabel(s) {
-    return { menunggu: 'Menunggu', proses: 'Sedang Dicuci', selesai: 'Selesai', dilewati: 'Dilewati' }[s] || s;
+
+async function handleCompleteWash(task) {
+    const ok = window.confirm(`Selesaikan pencucian untuk antrean ${task.queueNumber} (${task.bikeModel})? Customer akan menerima notifikasi siap diambil.`);
+    if (!ok) return;
+
+    try {
+        await store.completeWash(task.id);
+        store.fetchTasks();
+    } catch (err) {
+        console.error('Gagal selesaikan cuci:', err);
+    }
 }
-function servicePrice(type) {
-    return type === 'Cuci Motor' ? 'Rp 15.000' : type === 'Service Motor' ? 'Rp 10.000 (cek awal)' : '-';
-}
-function getProgress(task) {
-    void tick.value;
-    if (!task.startedAt) return 0;
-    const dur = task.serviceType === 'Service Motor' ? 1200 : 900;
-    return Math.min(((Date.now() - new Date(task.startedAt).getTime()) / 1000 / dur) * 100, 100);
+
+async function callNext() {
+    await store.callNextQueue();
 }
 </script>
-
-<style scoped>
-.bounce-enter-active { animation: bounceIn 0.4s; }
-.bounce-leave-active { animation: bounceIn 0.3s reverse; }
-@keyframes bounceIn {
-    0% { transform: scale(0.9); opacity: 0; }
-    70% { transform: scale(1.02); }
-    100% { transform: scale(1); opacity: 1; }
-}
-</style>

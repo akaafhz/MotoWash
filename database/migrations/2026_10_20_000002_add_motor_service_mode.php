@@ -9,6 +9,14 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() === 'mysql') {
+            Schema::table('bookings', function (Blueprint $table): void {
+                $table->enum('service_type', ['Standard', 'Cuci Motor', 'Service Motor'])
+                    ->default('Standard')
+                    ->change();
+            });
+        }
+
         DB::table('bookings')
             ->where('service_type', 'Standard')
             ->update(['service_type' => 'Cuci Motor']);

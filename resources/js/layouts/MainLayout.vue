@@ -209,7 +209,7 @@ import { useAppStore } from '@/stores/app';
 import {
     HomeIcon, QueueListIcon, WrenchScrewdriverIcon, ChartBarIcon,
     Cog6ToothIcon, Bars3Icon, XMarkIcon,
-    SpeakerWaveIcon, SpeakerXMarkIcon, ArrowRightOnRectangleIcon,
+    SpeakerWaveIcon, SpeakerXMarkIcon, ArrowRightOnRectangleIcon, CpuChipIcon,
 } from '@heroicons/vue/24/outline';
 
 const store = useAppStore();
@@ -218,21 +218,20 @@ const route = useRoute();
 const mobileMenuOpen = ref(false);
 
 const navLinks = computed(() => [
-    { to: '/', label: 'Dashboard', icon: HomeIcon, roles: ['customer', 'washer', 'admin'] },
-    { to: '/booking', label: 'Booking Motor', icon: QueueListIcon, roles: ['customer'] },
-    { to: '/antrean', label: 'Antrean Live', icon: QueueListIcon, roles: ['customer', 'washer', 'admin'], badge: store.tasksByStatus.menunggu.length },
-    { to: '/tugas', label: 'Tugas Pencuci/Service', icon: WrenchScrewdriverIcon, roles: ['washer'], badge: store.tasksByStatus.proses.length },
-    { to: '/admin', label: 'Panel Admin', icon: ChartBarIcon, roles: ['admin'] },
-    { to: '/pengaturan', label: 'Pengaturan', icon: Cog6ToothIcon, roles: ['customer', 'washer', 'admin'] },
+    { to: '/', label: 'Dashboard', icon: HomeIcon, roles: ['customer', 'admin'] },
+    { to: '/booking', label: 'Booking Cuci', icon: QueueListIcon, roles: ['customer'] },
+    { to: '/antrean', label: 'Antrean Live', icon: QueueListIcon, roles: ['customer', 'admin'], badge: store.tasksByStatus.menunggu.length },
+    { to: '/admin', label: 'Panel Kasir & Admin', icon: ChartBarIcon, roles: ['admin'] },
+    { to: '/pengaturan', label: 'Pengaturan', icon: Cog6ToothIcon, roles: ['customer', 'admin'] },
 ]);
 
 const visibleNavLinks = computed(() =>
-    navLinks.value.filter(link => link.roles.includes(store.user?.role))
+    navLinks.value.filter(link => link.roles.includes(store.user?.role || 'customer'))
 );
 
 const mobileNavLinks = computed(() =>
     visibleNavLinks.value
-        .filter(link => ['/', '/booking', '/antrean', '/tugas', '/admin'].includes(link.to))
+        .filter(link => ['/', '/booking', '/antrean', '/admin'].includes(link.to))
         .map(link => ({ ...link, short: link.to === '/' ? 'Home' : link.label.split(' ')[0] }))
 );
 

@@ -29,16 +29,16 @@
             </div>
         </div>
 
-        <div v-if="store.currentRole === 'washer'" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div class="card p-5 border-l-4" style="border-left-color: var(--color-accent)">
-                <p class="label">Cuci Motor</p>
-                <p class="text-2xl font-bold text-primary mt-1">{{ washSummary.waiting + washSummary.active }}</p>
-                <p class="text-xs text-muted mt-1">{{ washSummary.waiting }} menunggu · {{ washSummary.active }} sedang dicuci</p>
-            </div>
-            <div class="card p-5 border-l-4" style="border-left-color: #c26a2d">
-                <p class="label">Service Motor</p>
-                <p class="text-2xl font-bold text-primary mt-1">{{ serviceSummary.waiting + serviceSummary.active }}</p>
-                <p class="text-xs text-muted mt-1">{{ serviceSummary.waiting }} menunggu · {{ serviceSummary.active }} sedang diservice</p>
+        <!-- Pickup Notification (Customer) -->
+        <div v-if="store.currentRole === 'customer' && store.myQueue?.status === 'selesai'" class="card p-5 bg-gradient-to-r from-emerald-500/15 via-teal-500/15 to-emerald-500/15 border-2 border-emerald-500 rounded-2xl">
+            <div class="flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-emerald-500 text-white flex items-center justify-center font-bold text-2xl animate-bounce shrink-0">
+                    ✓
+                </div>
+                <div>
+                    <h3 class="text-lg font-bold text-emerald-800 dark:text-emerald-200">Kendaraan Sudah Selesai Dicuci!</h3>
+                    <p class="text-sm text-emerald-700 dark:text-emerald-300">Kendaraan Anda ({{ store.myQueue.queueNumber }} - {{ store.myQueue.bikeModel }}) telah selesai dibersihkan dan siap diambil di lokasi MotoWash.</p>
+                </div>
             </div>
         </div>
 
@@ -52,7 +52,7 @@
                     <div>
                         <p class="label">Antrean kamu dipanggil</p>
                         <p class="text-3xl font-black tabular mt-0.5 text-accent">{{ store.queueCallForCurrentUser.queueNumber }}</p>
-                        <p class="text-sm text-muted mt-1">Silakan menuju {{ store.queueCallForCurrentUser.location }}.</p>
+                        <p class="text-sm text-muted mt-1">Silakan menuju area cuci MotoWash.</p>
                     </div>
                 </div>
             </div>
@@ -61,8 +61,8 @@
         <!-- My Queue Card (Customer) -->
         <div v-if="store.currentRole === 'customer' && store.myQueue" class="card p-5 glow-cyan">
             <div class="flex items-center gap-2 mb-4">
-                <div class="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
-                <p class="label">Antrean Kamu</p>
+                <div class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <p class="label">Antrean Anda</p>
             </div>
             <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
                 <div class="text-center">
@@ -70,17 +70,29 @@
                     <p class="text-xs text-muted mt-1">Nomor Antrean</p>
                 </div>
                 <div class="flex-1 space-y-2">
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-2">
                         <span :class="statusBadgeClass(store.myQueue.status)">{{ statusLabel(store.myQueue.status) }}</span>
-                        <span class="text-xs text-muted">{{ store.myQueue.serviceType }}</span>
+                        <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                            {{ store.myQueue.vehicleType === 'mobil' ? '🚗 Mobil' : '🛵 Motor' }} • {{ store.myQueue.serviceType }}
+                        </span>
+                        <span v-if="store.myQueue.barcodeActive" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                            ✓ Terverifikasi
+                        </span>
+                        <span v-else class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                            ⏳ Menunggu Verifikasi
+                        </span>
                     </div>
-                    <p class="text-sm font-medium text-primary">{{ store.myQueue.bikeModel }} • {{ store.myQueue.platNomor }}</p>
-                    <p class="text-xs text-muted">📍 {{ store.myQueue.location }}</p>
-                    <p class="text-xs text-muted">🕐 Dijadwalkan {{ store.myQueue.scheduledTime }}</p>
+                    <p class="text-sm font-semibold text-primary">{{ store.myQueue.bikeModel }} • {{ store.myQueue.platNomor }}</p>
+                    <p class="text-xs text-muted">🕐 Jam Booking: {{ store.myQueue.scheduledTime }}</p>
+                    <router-link to="/booking" class="inline-block text-xs text-indigo-600 font-semibold hover:underline">
+                        Lihat Status QRIS & Bukti Pembayaran →
+                    </router-link>
                 </div>
                 <div class="text-center">
-                    <QRPlaceholder :value="store.myQueue.queueNumber" />
-                    <p class="text-[10px] text-muted mt-1">QR Pass</p>
+                    <QRCodeDisplay :value="store.myQueue.barcodeActive ? (store.myQueue.qr_token || store.myQueue.qrToken || ('MW1:' + store.myQueue.queueNumber)) : 'LOCKED:MENUNGGU_VERIFIKASI_ADMIN'" :size="100" />
+                    <p class="text-[10px] font-medium mt-1" :class="store.myQueue.barcodeActive ? 'text-emerald-600' : 'text-amber-600'">
+                        {{ store.myQueue.barcodeActive ? 'Barcode Aktif' : 'Terkunci' }}
+                    </p>
                 </div>
             </div>
         </div>
@@ -88,15 +100,15 @@
         <!-- Quick Actions -->
         <div v-if="quickActions.length > 0">
             <p class="label mb-3">Aksi Cepat</p>
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
                 <router-link
                     v-for="action in quickActions"
                     :key="action.to"
                     :to="action.to"
                     class="card card-hover p-4 flex flex-col items-center gap-2 text-center cursor-pointer"
                 >
-                    <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: var(--color-accent); opacity: 0.9">
-                        <component :is="action.icon" class="w-5 h-5 text-white" />
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center bg-indigo-600 text-white">
+                        <component :is="action.icon" class="w-5 h-5" />
                     </div>
                     <p class="text-sm font-semibold text-primary">{{ action.label }}</p>
                     <p class="text-xs text-muted">{{ action.desc }}</p>
@@ -164,7 +176,7 @@ import {
     CurrencyDollarIcon, PlusCircleIcon, ChartBarIcon,
     SpeakerWaveIcon,
 } from '@heroicons/vue/24/outline';
-import QRPlaceholder from '@/components/QRPlaceholder.vue';
+import QRCodeDisplay from '@/components/QRCodeDisplay.vue';
 
 const store = useAppStore();
 let queueCallTicker;
@@ -213,32 +225,22 @@ const statCards = computed(() => [
 ]);
 
 const allQuickActions = [
-    { to: '/booking', label: 'Booking Baru', desc: 'Daftar antrean cuci', icon: PlusCircleIcon },
-    { to: '/antrean', label: 'Lihat Antrean', desc: 'Status antrean live', icon: QueueListIcon },
-    { to: '/tugas', label: 'Tugas Pencuci/Service', desc: 'Board pengerjaan', icon: WrenchScrewdriverIcon },
-    { to: '/admin', label: 'Panel Admin', desc: 'Monitoring operasional', icon: ChartBarIcon },
+    { to: '/booking', label: 'Booking Cuci', desc: 'Daftar antrean cuci mobil/motor', icon: PlusCircleIcon },
+    { to: '/antrean', label: 'Antrean Live', desc: 'Lihat progres antrean live', icon: QueueListIcon },
+    { to: '/admin', label: 'Panel Kasir & Admin', desc: 'Verifikasi bayar & input antrean', icon: ChartBarIcon },
 ];
 
 const quickActions = computed(() => allQuickActions.filter(action => {
     const allowedRoles = {
-        '/booking': ['customer'],
-        '/antrean': ['customer', 'washer', 'admin'],
-        '/tugas': ['washer'],
+        '/booking': ['customer', 'admin'],
+        '/antrean': ['customer', 'admin'],
         '/admin': ['admin'],
     };
 
-    return allowedRoles[action.to].includes(store.currentRole);
+    return allowedRoles[action.to]?.includes(store.currentRole);
 }));
 
 const recentTasks = computed(() => [...store.tasks].slice(-5).reverse());
-const washSummary = computed(() => ({
-    waiting: store.tasks.filter(task => task.serviceType === 'Cuci Motor' && task.status === 'menunggu').length,
-    active: store.tasks.filter(task => task.serviceType === 'Cuci Motor' && task.status === 'proses').length,
-}));
-const serviceSummary = computed(() => ({
-    waiting: store.tasks.filter(task => task.serviceType === 'Service Motor' && task.status === 'menunggu').length,
-    active: store.tasks.filter(task => task.serviceType === 'Service Motor' && task.status === 'proses').length,
-}));
 
 function statusBadgeClass(status) {
     return {

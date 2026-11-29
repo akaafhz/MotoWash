@@ -16,9 +16,14 @@ return new class extends Migration
             $table->string('plat_nomor', 20);
             $table->string('scheduled_time', 10);
             $table->string('location');
-            $table->enum('service_type', ['Standard'])->default('Standard');
+            if (Schema::getConnection()->getDriverName() === 'sqlite') {
+                $table->string('service_type', 50)->default('Cuci Motor');
+                $table->string('status', 30)->default('menunggu');
+            } else {
+                $table->enum('service_type', ['Standard'])->default('Standard');
+                $table->enum('status', ['menunggu', 'proses', 'selesai'])->default('menunggu');
+            }
             $table->text('notes')->nullable();
-            $table->enum('status', ['menunggu', 'proses', 'selesai'])->default('menunggu');
             $table->string('washer_name')->nullable();
             $table->timestamp('started_at')->nullable();
             $table->timestamp('finished_at')->nullable();
