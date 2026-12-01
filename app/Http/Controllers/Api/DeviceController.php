@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Booking;
 use App\Models\Device;
 use App\Models\ScanLog;
 use App\Models\ScanRule;
@@ -212,5 +213,212 @@ class DeviceController extends Controller
         $result = $this->scanService->processScan($payload, $topic);
 
         return response()->json($result, $result['success'] ? 200 : 422);
+    }
+
+    /**
+     * Validate X-Device-Key header from IoT bridge / scanner.
+     */
+    private function hasValidDeviceKey(Request $request): bool
+    {
+        $expectedKey = (string) config('iot.device_key', '');
+        $providedKey = (string) $request->header('X-Device-Key', '');
+
+        return $expectedKey !== '' && $providedKey !== '' && hash_equals($expectedKey, $providedKey);
+    }
+
+    /**
+     * Handle QR scan from Flask Python bridge (POST /api/v1/device/scan).
+     */
+    public function deviceScan(Request $request): JsonResponse
+    {
+        if (! $this->hasValidDeviceKey($request)) {
+            return response()->json([
+                'valid' => false,
+                'message' => 'Device key tidak valid',
+            ], 401);
+        }
+
+        $qr = trim((string) (
+            $request->input('qr')
+            ?? $request->input('qr_token')
+            ?? $request->input('queue_number')
+            ?? $request->getContent()
+        ));
+
+        if ($qr === '') {
+            return response()->json([
+                'valid' => false,
+                'message' => 'QR tidak boleh kosong',
+            ], 422);
+        }
+
+        $booking = Booking::with('user')
+            ->where(function ($q) use ($qr) {
+                $q->where('qr_token', $qr)
+                    ->orWhere('qr_token_hash', hash('sha256', $qr))
+                    ->orWhere('queue_number', strtoupper($qr))
+                    ->orWhere('queue_number', $qr);
+            })
+            ->latest()
+            ->first();
+
+        if (! $booking) {
+            ScanLog::create([
+                'event_id' => (string) Str::uuid(),
+                'device_id' => 'IOT-BRIDGE',
+                'booking_id' => null,
+                'qr_token' => Str::limit($qr, 100, ''),
+                'scanned_at' => now(),
+                'from_status' => null,
+                'to_status' => null,
+                'is_valid' => false,
+                'rejection_reason' => 'QR tidak ditemukan',
+                'raw_payload' => ['qr' => $qr],
+            ]);
+
+            return response()->json([
+                'valid' => false,
+                'message' => 'QR tidak ditemukan',
+            ], 404);
+        }
+
+        if ($booking->qr_token_expires_at && now()->gt($booking->qr_token_expires_at)) {
+            return response()->json([
+                'valid' => false,
+                'queue_number' => $booking->queue_number,
+                'plat_nomor' => $booking->plat_nomor,
+                'message' => 'QR kedaluwarsa',
+            ], 422);
+        }
+
+        if (! $booking->barcode_active || $booking->payment_status !== 'paid') {
+            ScanLog::create([
+                'event_id' => (string) Str::uuid(),
+                'device_id' => 'IOT-BRIDGE',
+                'booking_id' => $booking->id,
+                'qr_token' => Str::limit($qr, 100, ''),
+                'scanned_at' => now(),
+                'from_status' => $booking->status,
+                'to_status' => null,
+                'is_valid' => false,
+                'rejection_reason' => 'Pembayaran belum disetujui admin',
+                'raw_payload' => ['qr' => $qr],
+            ]);
+
+            return response()->json([
+                'valid' => false,
+                'queue_number' => $booking->queue_number,
+                'plat_nomor' => $booking->plat_nomor,
+                'message' => 'Belum disetujui admin',
+            ], 422);
+        }
+
+        if ($booking->status === 'selesai') {
+            return response()->json([
+                'valid' => false,
+                'queue_number' => $booking->queue_number,
+                'plat_nomor' => $booking->plat_nomor,
+                'message' => 'Antrean sudah selesai',
+            ], 422);
+        }
+
+        if ($booking->status === 'dilewati') {
+            return response()->json([
+                'valid' => false,
+                'queue_number' => $booking->queue_number,
+                'plat_nomor' => $booking->plat_nomor,
+                'message' => 'Antrean dilewati',
+            ], 422);
+        }
+
+        if ($booking->status === 'proses') {
+            return response()->json([
+                'valid' => true,
+                'already_checked_in' => true,
+                'queue_number' => $booking->queue_number,
+                'plat_nomor' => $booking->plat_nomor,
+                'bike_model' => $booking->bike_model,
+                'vehicle_type' => $booking->vehicle_type,
+                'service_type' => $booking->service_type,
+                'status' => $booking->status,
+                'message' => "Antrean {$booking->queue_number} sudah masuk cuci",
+                'booking' => $booking,
+            ]);
+        }
+
+        $previousStatus = $booking->status;
+        $booking->update([
+            'status' => 'proses',
+            'washer_name' => $booking->washer_name ?: 'Scanner IoT',
+            'started_at' => now(),
+        ]);
+
+        ScanLog::create([
+            'event_id' => (string) Str::uuid(),
+            'device_id' => 'IOT-BRIDGE',
+            'booking_id' => $booking->id,
+            'qr_token' => Str::limit($qr, 100, ''),
+            'scanned_at' => now(),
+            'from_status' => $previousStatus,
+            'to_status' => 'proses',
+            'is_valid' => true,
+            'rejection_reason' => null,
+            'raw_payload' => ['qr' => $qr],
+        ]);
+
+        return response()->json([
+            'valid' => true,
+            'already_checked_in' => false,
+            'queue_number' => $booking->queue_number,
+            'plat_nomor' => $booking->plat_nomor,
+            'bike_model' => $booking->bike_model,
+            'vehicle_type' => $booking->vehicle_type,
+            'service_type' => $booking->service_type,
+            'status' => 'proses',
+            'message' => "Antrean {$booking->queue_number} masuk cuci",
+            'booking' => $booking->fresh(['user']),
+        ]);
+    }
+
+    /**
+     * Return live queue summary for ESP32 LCD display (GET /api/v1/device/queue).
+     */
+    public function deviceQueue(Request $request): JsonResponse
+    {
+        if (! $this->hasValidDeviceKey($request)) {
+            return response()->json([
+                'message' => 'Device key tidak valid',
+            ], 401);
+        }
+
+        $servingBooking = Booking::where('status', 'proses')
+            ->whereDate('created_at', today())
+            ->latest('started_at')
+            ->first();
+
+        $nextBooking = Booking::whereIn('status', ['menunggu', 'dipanggil'])
+            ->whereDate('created_at', today())
+            ->where('barcode_active', true)
+            ->orderBy('scheduled_time')
+            ->orderBy('created_at')
+            ->first();
+
+        if (! $nextBooking) {
+            $nextBooking = Booking::whereIn('status', ['menunggu', 'dipanggil'])
+                ->whereDate('created_at', today())
+                ->orderBy('scheduled_time')
+                ->orderBy('created_at')
+                ->first();
+        }
+
+        $waitingCount = Booking::whereIn('status', ['menunggu', 'dipanggil'])
+            ->whereDate('created_at', today())
+            ->count();
+
+        return response()->json([
+            'serving' => $servingBooking?->queue_number ?? '-',
+            'next' => $nextBooking?->queue_number ?? '-',
+            'waiting' => $waitingCount,
+        ]);
     }
 }

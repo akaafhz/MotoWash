@@ -181,7 +181,7 @@ export const useAppStore = defineStore('app', () => {
     const myBookings = computed(() => {
         if (!user.value) return [];
         return tasks.value
-            .filter(task => task.customerName === user.value.name)
+            .filter(task => (user.value.id && task.user_id === user.value.id) || task.customerName === user.value.name)
             .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     });
 
@@ -203,7 +203,7 @@ export const useAppStore = defineStore('app', () => {
         selesai: tasks.value.filter(t => t.status === 'selesai').length,
         pendapatan: tasks.value
             .filter(t => t.status === 'selesai')
-            .reduce((sum, task) => sum + (task.serviceType === 'Service Motor' ? 10000 : 15000), 0),
+            .reduce((sum, task) => sum + Number(task.paymentAmount || 15000), 0),
     }));
 
     // Actions
@@ -239,65 +239,75 @@ export const useAppStore = defineStore('app', () => {
     }
 
     async function fetchTasks() {
-        if (!token.value || !window.axios) return;
+        if (!token.value || token.value.startsWith('demo-token-') || !window.axios) return;
         try {
             window.axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`;
             const endpoint = (currentRole.value === 'customer') ? '/bookings' : '/queue/live';
             const res = await window.axios.get(endpoint);
-            if (Array.isArray(res.data) && res.data.length > 0) {
+            if (Array.isArray(res.data)) {
                 tasks.value = res.data.map(normalizeBooking);
             }
         } catch (err) {
-            console.warn('Gagal fetch antrean dari server, fallback ke local state:', err);
+            console.warn('Gagal fetch antrean dari server:', err);
         }
     }
 
     async function createBooking(bookingData) {
-        if (token.value && window.axios) {
-            try {
-                window.axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`;
-                const res = await window.axios.post('/bookings', {
-                    vehicle_type: bookingData.vehicleType || 'motor',
-                    bike_model: bookingData.bikeModel,
-                    plat_nomor: bookingData.platNomor,
-                    scheduled_time: bookingData.scheduledTime,
-                    location: bookingData.location || 'MotoWash Station',
-                    service_type: bookingData.serviceType,
-                    notes: bookingData.notes || null,
-                });
-                const normalized = normalizeBooking(res.data);
-                tasks.value.unshift(normalized);
-                playSound('booking');
-                return normalized;
-            } catch (err) {
-                console.warn('API booking gagal, menggunakan fallback offline:', err);
-            }
+        const priceMap = {
+            motor: { 'Cuci Biasa': 15000, Steam: 25000, Detailing: 50000 },
+            mobil: { 'Cuci Biasa': 40000, Steam: 60000, Detailing: 120000 },
+        };
+        const vType = bookingData.vehicleType || 'motor';
+        const sType = bookingData.serviceType || 'Cuci Biasa';
+        const amount = priceMap[vType]?.[sType] ?? 15000;
+
+        if (token.value && !token.value.startsWith('demo-token-') && window.axios) {
+            window.axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`;
+            const res = await window.axios.post('/bookings', {
+                vehicle_type: vType,
+                bike_model: bookingData.bikeModel,
+                plat_nomor: bookingData.platNomor,
+                scheduled_time: bookingData.scheduledTime,
+                location: bookingData.location || 'MotoWash Station',
+                service_type: sType,
+                notes: bookingData.notes || null,
+            });
+            const normalized = normalizeBooking(res.data);
+            tasks.value.unshift(normalized);
+            playSound('booking');
+            return normalized;
         }
 
-        const num = String(isService ? nextServiceQueueNum.value : nextQueueNum.value).padStart(2, '0');
-        const queueNum = `${isService ? 'S' : 'C'}-${num}`;
+        // Offline / demo fallback
+        const existingMax = tasks.value
+            .map(t => parseInt(String(t.queueNumber || '').replace(/^C-/i, ''), 10))
+            .filter(n => !Number.isNaN(n))
+            .reduce((m, n) => Math.max(m, n), 0);
+        const nextNum = Math.max(nextQueueNum.value, existingMax + 1);
+        const queueNum = `C-${String(nextNum).padStart(2, '0')}`;
         const mockToken = 'MW1:' + Math.random().toString(36).substring(2, 10).toUpperCase() + Date.now().toString(36).toUpperCase();
         const newTask = normalizeBooking({
             id: Date.now(),
+            user_id: user.value?.id || null,
+            vehicle_type: vType,
             queue_number: queueNum,
             qr_token: mockToken,
             customerName: user.value?.name || bookingData.customerName || 'Customer',
             bike_model: bookingData.bikeModel,
             plat_nomor: bookingData.platNomor,
-            location: bookingData.location,
+            location: bookingData.location || 'MotoWash Station',
             scheduled_time: bookingData.scheduledTime,
-            service_type: bookingData.serviceType,
+            service_type: sType,
             notes: bookingData.notes,
             status: 'menunggu',
+            payment_status: 'unpaid',
+            payment_amount: amount,
+            barcode_active: false,
             washer_name: null,
             created_at: new Date().toISOString(),
         });
-        tasks.value.push(newTask);
-        if (isService) {
-            nextServiceQueueNum.value++;
-        } else {
-            nextQueueNum.value++;
-        }
+        tasks.value.unshift(newTask);
+        nextQueueNum.value = nextNum + 1;
         playSound('booking');
         return newTask;
     }
@@ -522,26 +532,37 @@ export const useAppStore = defineStore('app', () => {
         return null;
     }
 
-    async function uploadPaymentProof(taskId, proofData) {
+    async function uploadPaymentProof(taskId, proofInput) {
         const task = tasks.value.find(t => t.id === taskId);
-        if (token.value && window.axios) {
-            try {
-                window.axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`;
-                const res = await window.axios.post(`/bookings/${taskId}/upload-proof`, { proof: proofData });
-                if (res.data?.booking) {
-                    const normalized = normalizeBooking(res.data.booking);
-                    const idx = tasks.value.findIndex(t => t.id === taskId);
-                    if (idx >= 0) tasks.value[idx] = normalized;
-                    playSound('done');
-                    return normalized;
-                }
-            } catch (err) {
-                console.warn('API upload proof gagal, fallback lokal:', err);
+        if (token.value && !token.value.startsWith('demo-token-') && window.axios) {
+            window.axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`;
+            let payload;
+            let config = {};
+            if (typeof File !== 'undefined' && proofInput instanceof File) {
+                payload = new FormData();
+                payload.append('proof', proofInput);
+                config = { headers: { 'Content-Type': 'multipart/form-data' } };
+            } else {
+                payload = { proof: proofInput };
             }
+
+            const res = await window.axios.post(`/bookings/${taskId}/upload-proof`, payload, config);
+            if (res.data?.booking) {
+                const normalized = normalizeBooking(res.data.booking);
+                const idx = tasks.value.findIndex(t => t.id === taskId);
+                if (idx >= 0) {
+                    tasks.value[idx] = normalized;
+                } else {
+                    tasks.value.unshift(normalized);
+                }
+                playSound('done');
+                return normalized;
+            }
+            return null;
         }
 
         if (task) {
-            task.paymentProof = proofData;
+            task.paymentProof = typeof proofInput === 'string' ? proofInput : URL.createObjectURL(proofInput);
             task.paymentMethod = 'qris';
             task.paymentStatus = 'pending_verification';
             task.barcodeActive = false;
@@ -649,7 +670,7 @@ export const useAppStore = defineStore('app', () => {
         const trimmed = (queueCode || '').trim();
         if (!trimmed) return { success: false, message: 'Masukkan nomor antrean atau kode token.' };
 
-        if (token.value && window.axios) {
+        if (token.value && !token.value.startsWith('demo-token-') && window.axios) {
             try {
                 window.axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`;
                 const res = await window.axios.post('/queue/check-in', { queue_number: trimmed });
@@ -665,12 +686,12 @@ export const useAppStore = defineStore('app', () => {
                     return { success: true, message: res.data.message, booking: updated };
                 }
             } catch (err) {
-                const errMsg = err.response?.data?.message || 'Nomor antrean tidak ditemukan di server.';
-                console.warn('API check-in gagal, mencoba lokal:', errMsg);
+                const errMsg = err.response?.data?.message || 'Check-in gagal. Periksa nomor antrean.';
+                return { success: false, message: errMsg, booking: err.response?.data?.booking ? normalizeBooking(err.response.data.booking) : null };
             }
         }
 
-        // Local fallback
+        // Local fallback (demo mode)
         const localTask = tasks.value.find(t =>
             (t.queueNumber && t.queueNumber.toUpperCase() === trimmed.toUpperCase()) ||
             (t.qrToken && t.qrToken.toUpperCase() === trimmed.toUpperCase()) ||
@@ -681,16 +702,20 @@ export const useAppStore = defineStore('app', () => {
             return { success: false, message: `Nomor antrean '${trimmed}' tidak ditemukan.` };
         }
 
-        if (localTask.status === 'menunggu') {
-            localTask.status = 'dipanggil';
-            playSound('call');
-            return { success: true, message: `Antrean ${localTask.queueNumber} berhasil di-check-in & dipanggil!`, booking: localTask };
-        } else if (localTask.status === 'dipanggil') {
+        if (!localTask.barcodeActive || localTask.paymentStatus !== 'paid') {
+            return {
+                success: false,
+                message: `Scan Gagal: Pembayaran antrean ${localTask.queueNumber} belum disetujui admin! Barcode terkunci.`,
+                booking: localTask,
+            };
+        }
+
+        if (localTask.status === 'menunggu' || localTask.status === 'dipanggil') {
             localTask.status = 'proses';
-            localTask.washerName = user.value?.name || 'Admin';
+            localTask.washerName = user.value?.name || 'Admin MotoWash';
             localTask.startedAt = new Date().toISOString();
             playSound('start');
-            return { success: true, message: `Antrean ${localTask.queueNumber} mulai dicuci (proses)!`, booking: localTask };
+            return { success: true, message: `Antrean ${localTask.queueNumber} berhasil diverifikasi & mulai dicuci!`, booking: localTask };
         }
 
         return { success: true, message: `Antrean ${localTask.queueNumber} berstatus: ${localTask.status}`, booking: localTask };

@@ -1,44 +1,46 @@
 <template>
     <div class="inline-flex flex-col items-center group">
-        <!-- Small QR Display -->
+        <!-- Small QR Display (powered by qrcode.vue) -->
         <div
-            class="bg-white p-2 rounded-xl shadow-sm border border-slate-200 inline-block overflow-hidden transition-all duration-200"
+            class="bg-white p-2 rounded-xl shadow-sm border border-slate-200 inline-flex items-center justify-center overflow-hidden transition-all duration-200"
             :class="{
-                'cursor-pointer hover:shadow-md hover:border-indigo-300 hover:scale-[1.02] active:scale-95': value,
+                'cursor-pointer hover:shadow-md hover:border-indigo-300 hover:scale-[1.02] active:scale-95': value && !locked,
             }"
             :style="{ width: size + 'px', height: size + 'px' }"
-            :title="value ? 'Klik untuk memperbesar' : undefined"
+            :title="value && !locked ? 'Klik untuk memperbesar' : undefined"
             role="button"
-            :tabindex="value ? 0 : undefined"
+            :tabindex="value && !locked ? 0 : undefined"
             @click="openModal"
             @keydown.enter.prevent="openModal"
             @keydown.space.prevent="openModal"
         >
-            <img
-                v-if="dataUrl"
-                :src="dataUrl"
-                :alt="`QR Code: ${value}`"
-                class="w-full h-full object-contain block select-none"
+            <QrcodeVue
+                v-if="value && !locked"
+                :value="value"
+                :size="innerSize"
+                level="M"
+                :margin="margin"
+                render-as="svg"
+                background="#ffffff"
+                foreground="#000000"
             />
             <div
                 v-else
-                class="w-full h-full flex items-center justify-center bg-slate-100 text-slate-400 text-xs"
+                class="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-400 text-xs p-2 text-center"
             >
-                <svg class="w-6 h-6 animate-spin text-slate-400" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-                </svg>
+                <span class="text-xl mb-0.5">🔒</span>
+                <span class="text-[10px] font-semibold">Terkunci</span>
             </div>
         </div>
 
         <!-- Token Label (if enabled) -->
-        <p v-if="showLabel" class="text-[11px] font-mono text-slate-500 mt-1 truncate max-w-[180px]">
+        <p v-if="showLabel && value && !locked" class="text-[11px] font-mono text-slate-500 mt-1 truncate max-w-[180px]">
             {{ value }}
         </p>
 
         <!-- Hint text under small QR -->
         <button
-            v-if="value"
+            v-if="value && !locked"
             type="button"
             @click="openModal"
             class="mt-1 text-[10px] text-slate-400 hover:text-indigo-600 flex items-center gap-1 transition-colors cursor-pointer select-none"
@@ -60,7 +62,7 @@
                 leave-to-class="opacity-0 scale-95"
             >
                 <div
-                    v-if="isOpen"
+                    v-if="isOpen && !locked"
                     class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm select-none"
                     @click.self="closeModal"
                     role="dialog"
@@ -100,21 +102,16 @@
                                 class="qr-glow-animation bg-white p-3 rounded-2xl shadow-xl flex items-center justify-center overflow-hidden"
                                 :style="{ width: modalSize + 'px', height: modalSize + 'px' }"
                             >
-                                <img
-                                    v-if="modalDataUrl"
-                                    :src="modalDataUrl"
-                                    :alt="`QR Code: ${value}`"
-                                    class="w-full h-full object-contain block select-none"
+                                <QrcodeVue
+                                    v-if="value"
+                                    :value="value"
+                                    :size="modalInnerSize"
+                                    level="M"
+                                    :margin="margin"
+                                    render-as="svg"
+                                    background="#ffffff"
+                                    foreground="#000000"
                                 />
-                                <div
-                                    v-else
-                                    class="w-full h-full flex items-center justify-center bg-slate-100 text-slate-400 text-sm"
-                                >
-                                    <svg class="w-8 h-8 animate-spin text-slate-400" fill="none" viewBox="0 0 24 24">
-                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-                                    </svg>
-                                </div>
                             </div>
                         </div>
 
@@ -146,8 +143,8 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from 'vue';
-import QRCode from 'qrcode';
+import { ref, computed, onUnmounted } from 'vue';
+import QrcodeVue from 'qrcode.vue';
 
 const props = defineProps({
     value: {
@@ -167,62 +164,20 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    locked: {
+        type: Boolean,
+        default: false,
+    },
 });
 
-const dataUrl = ref('');
-const modalDataUrl = ref('');
 const isOpen = ref(false);
-const modalSize = 280; // Large size for optimal scanning by ESP32-CAM
+const modalSize = 280;
 
-async function generateQR() {
-    if (!props.value) {
-        dataUrl.value = '';
-        return;
-    }
-
-    try {
-        dataUrl.value = await QRCode.toDataURL(props.value, {
-            width: props.size * 2, // 2x for sharp rendering on retina / mobile displays
-            margin: props.margin,
-            errorCorrectionLevel: 'M',
-            color: {
-                dark: '#000000',
-                light: '#FFFFFF',
-            },
-        });
-    } catch (err) {
-        console.error('Failed to generate standard QR code:', err);
-    }
-}
-
-async function generateModalQR() {
-    if (!props.value) {
-        modalDataUrl.value = '';
-        return;
-    }
-
-    try {
-        // Higher-resolution data URL specifically for the fullscreen modal
-        modalDataUrl.value = await QRCode.toDataURL(props.value, {
-            width: modalSize * 2,
-            margin: props.margin,
-            errorCorrectionLevel: 'M',
-            color: {
-                dark: '#000000',
-                light: '#FFFFFF',
-            },
-        });
-    } catch (err) {
-        console.error('Failed to generate modal QR code:', err);
-    }
-}
-
-async function generateAll() {
-    await Promise.all([generateQR(), generateModalQR()]);
-}
+const innerSize = computed(() => Math.max(40, props.size - 16));
+const modalInnerSize = computed(() => modalSize - 24);
 
 function openModal() {
-    if (!props.value) return;
+    if (!props.value || props.locked) return;
     isOpen.value = true;
     if (typeof window !== 'undefined') {
         window.addEventListener('keydown', onKeyDown);
@@ -247,12 +202,6 @@ function onKeyDown(event) {
         closeModal();
     }
 }
-
-watch(() => [props.value, props.size, props.margin], generateAll);
-
-onMounted(() => {
-    generateAll();
-});
 
 onUnmounted(() => {
     if (typeof window !== 'undefined') {

@@ -51,18 +51,27 @@ class BookingController extends Controller
         $sType = ($rawService === 'Cuci Motor' || $rawService === 'Service Motor') ? 'Cuci Biasa' : $rawService;
         $amount = $prices[$vType][$sType] ?? 15000;
 
-        $lastBooking = Booking::whereDate('created_at', today())->latest()->first();
-        $queueNum = $lastBooking
-            ? intval(substr($lastBooking->queue_number, 2)) + 1
-            : 1;
+        $existingNumbers = Booking::where('queue_number', 'like', 'C-%')
+            ->pluck('queue_number')
+            ->map(fn ($q) => (int) substr($q, 2))
+            ->filter(fn ($n) => $n > 0);
+
+        $nextNum = $existingNumbers->isNotEmpty() ? ($existingNumbers->max() + 1) : 1;
+
+        do {
+            $queueCode = 'C-'.str_pad((string) $nextNum, 2, '0', STR_PAD_LEFT);
+            $nextNum++;
+        } while (Booking::where('queue_number', $queueCode)->exists());
 
         $tokenData = Booking::generateUniqueToken();
 
         $booking = Booking::create([
             ...$validated,
+            'vehicle_type' => $vType,
+            'service_type' => $sType,
             'user_id' => $request->user()->id,
             'location' => $validated['location'] ?? 'MotoWash Station',
-            'queue_number' => 'C-'.str_pad($queueNum, 2, '0', STR_PAD_LEFT),
+            'queue_number' => $queueCode,
             'qr_token' => $tokenData['token'],
             'qr_token_hash' => $tokenData['hash'],
             'qr_token_expires_at' => now()->addDay(),

@@ -14,6 +14,18 @@
             </div>
         </div>
 
+        <!-- ERROR / INFO BANNER -->
+        <div
+            v-if="errorMessage"
+            class="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-500 text-sm flex items-center justify-between gap-3"
+        >
+            <div class="flex items-center gap-2">
+                <span>⚠️</span>
+                <span class="font-medium">{{ errorMessage }}</span>
+            </div>
+            <button type="button" @click="errorMessage = ''" class="text-xs font-bold hover:underline cursor-pointer">Tutup</button>
+        </div>
+
         <!-- NOTIFIKASI KENDARAAN SELESAI DICUCI -->
         <Transition name="bounce">
             <div
@@ -45,7 +57,7 @@
 
         <!-- BOOKING AKTIF & ALUR PEMBAYARAN QRIS / SCAN ANTRIAN -->
         <Transition name="slide-up">
-            <div v-if="booking" class="space-y-4 mb-6">
+            <div v-if="booking" ref="bookingSectionRef" class="space-y-4 mb-6">
                 <!-- Kartu Tiket Booking -->
                 <div class="card p-6 glow-cyan border border-theme">
                     <div class="flex items-center justify-between gap-3 mb-5">
@@ -58,13 +70,13 @@
                                 <p class="text-xs text-muted">ID: {{ booking.queueNumber }} · {{ booking.scheduledTime }}</p>
                             </div>
                         </div>
-                        <button @click="booking = null" class="text-muted hover:text-primary p-1" title="Tutup">
+                        <button @click="closeBookingCard" class="text-muted hover:text-primary p-1 cursor-pointer" title="Tutup">
                             <XMarkIcon class="w-5 h-5" />
                         </button>
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
-                        <!-- Kolom Nomor Antrean & Barcode -->
+                        <!-- Kolom Nomor Antrean & QR Code -->
                         <div class="text-center md:border-r border-theme pr-0 md:pr-4">
                             <p class="text-xs uppercase tracking-wider text-muted font-semibold">Nomor Antrean</p>
                             <div class="text-5xl font-black tabular my-1" style="color: var(--color-accent)">
@@ -74,26 +86,29 @@
                                 {{ booking.vehicleType === 'mobil' ? 'Mobil' : 'Motor' }} · {{ booking.serviceType }}
                             </p>
 
-                            <!-- Display Barcode / QR Code -->
-                            <div class="relative inline-block">
+                            <!-- QR Code hanya bisa dibuka & diakses setelah disetujui Admin -->
+                            <div v-if="booking.barcodeActive" class="inline-block">
                                 <QRCodeDisplay
-                                    :value="booking.queueNumber || 'C-01'"
-                                    :size="140"
+                                    :value="booking.qrToken || booking.qr_token || booking.queueNumber"
+                                    :size="148"
                                     :show-label="true"
                                 />
-                                <!-- Overlay jika Barcode Belum Aktif -->
-                                <div
-                                    v-if="!booking.barcodeActive"
-                                    class="absolute inset-0 bg-slate-900/85 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center p-2 text-center text-white"
-                                >
-                                    <span class="text-2xl mb-1">🔒</span>
-                                    <p class="text-[11px] font-bold text-amber-300 leading-tight">Barcode Terkunci</p>
-                                    <p class="text-[9px] text-slate-300 mt-0.5">Menunggu verifikasi admin</p>
-                                </div>
+                                <p class="text-[10px] text-emerald-500 font-semibold mt-1 flex items-center justify-center gap-1">
+                                    <span>✓</span> QR Code Aktif & Siap Diakses
+                                </p>
                             </div>
-                            <p v-if="booking.barcodeActive" class="text-[10px] text-emerald-400 font-semibold mt-1 flex items-center justify-center gap-1">
-                                <span>✓</span> Barcode Aktif (Tap untuk perbesar)
-                            </p>
+                            <div
+                                v-else
+                                class="mx-auto w-[148px] h-[148px] bg-slate-900/90 border border-amber-500/30 rounded-2xl flex flex-col items-center justify-center p-3 text-center text-white shadow-inner"
+                            >
+                                <span class="text-3xl mb-1.5">🔒</span>
+                                <p class="text-xs font-bold text-amber-300 leading-tight">QR Code Terkunci</p>
+                                <p class="text-[10px] text-slate-300 mt-1 leading-snug">
+                                    <span v-if="booking.paymentStatus === 'pending_verification'">Menunggu persetujuan Admin</span>
+                                    <span v-else-if="booking.paymentStatus === 'rejected'">Bukti ditolak Admin</span>
+                                    <span v-else>Bayar QRIS & upload bukti untuk membuka QR</span>
+                                </p>
+                            </div>
                         </div>
 
                         <!-- Ringkasan Order & Status -->
@@ -459,7 +474,7 @@
                     v-for="item in store.myBookings"
                     :key="item.id"
                     class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-2 transition-colors cursor-pointer"
-                    @click="booking = item"
+                    @click="selectBooking(item)"
                 >
                     <div class="flex items-center gap-3">
                         <span class="font-black text-lg text-accent font-mono">{{ item.queueNumber }}</span>
@@ -501,23 +516,57 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useAppStore } from '@/stores/app';
 import { CheckCircleIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import QRCodeDisplay from '@/components/QRCodeDisplay.vue';
 
 const store = useAppStore();
-const booking = ref(null);
+const selectedBookingId = ref(null);
+const fallbackBooking = ref(null);
+const bookingSectionRef = ref(null);
 const submitting = ref(false);
 const checkingIn = ref(false);
+const errorMessage = ref('');
 
 const proofFile = ref(null);
 const proofPreview = ref(null);
 const uploadingProof = ref(false);
+let pollTimer = null;
 
-onMounted(() => {
-    store.fetchTasks();
+const booking = computed(() => {
+    if (!selectedBookingId.value) return fallbackBooking.value;
+    return store.myBookings.find(b => b.id === selectedBookingId.value) || fallbackBooking.value;
 });
+
+onMounted(async () => {
+    await store.fetchTasks();
+    if (!selectedBookingId.value && store.myQueue) {
+        selectedBookingId.value = store.myQueue.id;
+    }
+    pollTimer = setInterval(() => {
+        store.fetchTasks();
+    }, 4000);
+});
+
+onUnmounted(() => {
+    if (pollTimer) clearInterval(pollTimer);
+});
+
+function closeBookingCard() {
+    selectedBookingId.value = null;
+    fallbackBooking.value = null;
+}
+
+async function selectBooking(item) {
+    fallbackBooking.value = item;
+    selectedBookingId.value = item.id;
+    proofPreview.value = null;
+    proofFile.value = null;
+    errorMessage.value = '';
+    await nextTick();
+    bookingSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 // Deteksi jika ada kendaraan customer yang berstatus 'selesai'
 const finishedBookingNotice = computed(() => {
@@ -588,6 +637,7 @@ function generateQrisPayload(b) {
 async function handleSubmit() {
     if (!form.bikeModel.trim() || !form.platNomor.trim() || !form.scheduledTime) return;
 
+    errorMessage.value = '';
     submitting.value = true;
     try {
         const created = await store.createBooking({
@@ -600,12 +650,16 @@ async function handleSubmit() {
         });
 
         if (created) {
-            booking.value = created;
+            fallbackBooking.value = created;
+            selectedBookingId.value = created.id;
             proofPreview.value = null;
             proofFile.value = null;
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            await nextTick();
+            bookingSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
     } catch (err) {
+        const apiMsg = err.response?.data?.message || err.message || 'Gagal membuat booking. Silakan coba lagi.';
+        errorMessage.value = apiMsg;
         console.error('Gagal booking:', err);
     } finally {
         submitting.value = false;
@@ -624,15 +678,21 @@ function handleProofFileChange(event) {
 }
 
 async function submitProof() {
-    if (!booking.value?.id || !proofPreview.value) return;
+    if (!booking.value?.id || (!proofFile.value && !proofPreview.value)) return;
 
+    errorMessage.value = '';
     uploadingProof.value = true;
     try {
-        const updated = await store.uploadPaymentProof(booking.value.id, proofPreview.value);
+        const updated = await store.uploadPaymentProof(booking.value.id, proofFile.value || proofPreview.value);
         if (updated) {
-            booking.value = { ...booking.value, ...updated };
+            fallbackBooking.value = { ...booking.value, ...updated };
+            selectedBookingId.value = updated.id;
+            proofPreview.value = null;
+            proofFile.value = null;
         }
     } catch (err) {
+        const apiMsg = err.response?.data?.message || err.message || 'Gagal mengunggah bukti pembayaran.';
+        errorMessage.value = apiMsg;
         console.error('Gagal upload bukti bayar:', err);
     } finally {
         uploadingProof.value = false;
@@ -641,11 +701,13 @@ async function submitProof() {
 
 async function handleSelfCheckIn(b) {
     if (!b?.queueNumber) return;
+    errorMessage.value = '';
     checkingIn.value = true;
     try {
         const res = await store.checkInQueue(b.queueNumber);
         if (res.success && res.booking) {
-            booking.value = { ...booking.value, ...res.booking };
+            fallbackBooking.value = { ...booking.value, ...res.booking };
+            selectedBookingId.value = res.booking.id;
             alert(res.message);
         } else {
             alert(res.message || 'Check-in gagal');

@@ -89,9 +89,20 @@
                     </router-link>
                 </div>
                 <div class="text-center">
-                    <QRCodeDisplay :value="store.myQueue.barcodeActive ? (store.myQueue.qr_token || store.myQueue.qrToken || ('MW1:' + store.myQueue.queueNumber)) : 'LOCKED:MENUNGGU_VERIFIKASI_ADMIN'" :size="100" />
+                    <QRCodeDisplay
+                        v-if="store.myQueue.barcodeActive"
+                        :value="store.myQueue.qr_token || store.myQueue.qrToken || store.myQueue.queueNumber"
+                        :size="100"
+                    />
+                    <div
+                        v-else
+                        class="w-[100px] h-[100px] rounded-xl bg-slate-900/90 border border-amber-500/30 flex flex-col items-center justify-center p-2 text-center text-white"
+                    >
+                        <span class="text-xl">🔒</span>
+                        <span class="text-[10px] font-bold text-amber-300 mt-0.5 leading-tight">QR Terkunci</span>
+                    </div>
                     <p class="text-[10px] font-medium mt-1" :class="store.myQueue.barcodeActive ? 'text-emerald-600' : 'text-amber-600'">
-                        {{ store.myQueue.barcodeActive ? 'Barcode Aktif' : 'Terkunci' }}
+                        {{ store.myQueue.barcodeActive ? 'QR Code Aktif' : 'Menunggu Admin' }}
                     </p>
                 </div>
             </div>

@@ -131,7 +131,19 @@
 
                         <!-- QR -->
                         <div class="hidden sm:block shrink-0">
-                            <QRCodeDisplay :value="task.qr_token || task.qrToken || ('MW1:' + task.queueNumber)" :size="64" />
+                            <QRCodeDisplay
+                                v-if="task.barcodeActive"
+                                :value="task.qr_token || task.qrToken || task.queueNumber"
+                                :size="64"
+                            />
+                            <div
+                                v-else
+                                class="w-16 h-16 rounded-xl bg-slate-900/90 border border-amber-500/30 flex flex-col items-center justify-center text-center text-white"
+                                title="QR Code menunggu verifikasi admin"
+                            >
+                                <span class="text-base">🔒</span>
+                                <span class="text-[9px] text-amber-300 font-semibold">Terkunci</span>
+                            </div>
                         </div>
                     </div>
                 </div>

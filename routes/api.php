@@ -14,6 +14,10 @@ Route::prefix('v1')->group(function () {
     // Direct IoT Scan endpoint (HTTP direct from ESP32-CAM)
     Route::post('/iot/scan', [DeviceController::class, 'publicScan']);
 
+    // Flask Bridge / Device Key authenticated IoT endpoints
+    Route::post('/device/scan', [DeviceController::class, 'deviceScan']);
+    Route::get('/device/queue', [DeviceController::class, 'deviceQueue']);
+
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/me', [AuthController::class, 'me']);
